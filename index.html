@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>نجاة من الزومبي 3D</title>
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -65,9 +65,9 @@
   #ammo{font-size:15px;letter-spacing:.5px;}
   #ammoMag{font-size:24px;color:#ffd166;font-weight:700;}
   #ammoRes{opacity:.75;}
-  #weaponDots{display:flex;gap:5px;}
-  .wdot{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.22);}
-  .wdot.on{background:#7ee0ff;box-shadow:0 0 8px rgba(126,224,255,.8);}
+  #ammoWrap{display:flex;flex-direction:column;align-items:center;line-height:1.1;}
+  #ammoCap{font-size:10px;opacity:.55;margin-top:2px;letter-spacing:.2px;}
+  #ammo .sep{margin:0 6px;opacity:.5;}
 
   #damageFlash{position:absolute;inset:0;opacity:0;pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 32%,rgba(190,20,30,.72) 100%);
@@ -162,8 +162,10 @@
   <div id="bottomBar">
     <div id="weaponBox">
       <span id="weaponName">مسدس</span>
-      <span id="ammo"><b id="ammoMag">12</b> / <span id="ammoRes">60</span></span>
-      <span id="weaponDots"></span>
+      <span id="ammoWrap">
+        <span id="ammo"><b id="ammoMag">12</b><span class="sep">/</span><span id="ammoRes">60</span></span>
+        <span id="ammoCap">المخزن / الاحتياطي</span>
+      </span>
     </div>
   </div>
 </div>

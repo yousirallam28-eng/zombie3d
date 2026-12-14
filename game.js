@@ -1353,12 +1353,10 @@ const hud = {};
 function cacheHud() {
   hud.hpBar = $('healthBar'); hud.hpTxt = $('healthTxt'); hud.wave = $('waveNum');
   hud.zLeft = $('zLeft'); hud.score = $('score'); hud.mag = $('ammoMag');
-  hud.res = $('ammoRes'); hud.wname = $('weaponName'); hud.dots = $('weaponDots');
+  hud.res = $('ammoRes'); hud.wname = $('weaponName');
   hud.hitmark = $('hitmark'); hud.banner = $('banner');
   hud.mini = $('minimap');
   hud.mctx = hud.mini.getContext('2d');
-  hud.dots.innerHTML = WEAPONS.map((w, i) => '<span class="wdot' + (i === 0 ? ' on' : '') + '"></span>').join('');
-  hud.dotEls = Array.prototype.slice.call(hud.dots.children);
   hud.last = {};
 }
 function setText(el, v) { if (el && el._v !== v) { el._v = v; el.textContent = v; } }
@@ -1378,10 +1376,6 @@ function updateHUD() {
   setText(hud.mag, game.reloading > 0 ? '…' : String(w.mag));
   setText(hud.res, String(w.reserve));
   setText(hud.wname, w.name + (game.reloading > 0 ? ' (بيتملي)' : ''));
-  hud.dotEls.forEach((el, i) => {
-    el.className = 'wdot' + (player.unlocked[i] ? (i === player.weapon ? ' on' : '') : '');
-    el.style.opacity = player.unlocked[i] ? '1' : '0.15';
-  });
   hud.hitmark.style.opacity = game.hitmark > 0 ? '1' : '0';
   game.hudDirty = false;
 }
