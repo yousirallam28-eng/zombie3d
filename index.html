@@ -130,13 +130,21 @@
   .stat .v{font-size:24px;font-weight:800;color:#ffd166;}
   .stat .l{font-size:12px;opacity:.75;margin-top:3px;}
   .hint{font-size:12px;opacity:.6;margin-top:14px;line-height:1.6;}
-  #rotateHint{position:fixed;inset:0;z-index:40;background:rgba(4,7,11,.94);display:none;
+  #rotateHint{position:fixed;inset:0;z-index:40;background:radial-gradient(ellipse at center,rgba(4,7,11,.55),rgba(4,7,11,.9));display:none;
     align-items:center;justify-content:center;text-align:center;padding:30px;font-size:18px;line-height:1.8;}
   #rotateHint.show{display:flex;}
   #loading{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
     background:#080b10;font-size:16px;opacity:.9;}
   #err{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
     padding:30px;text-align:center;background:#0b0f14;font-size:15px;line-height:1.8;}
+  @media (orientation:portrait){
+    #bottomBar{bottom:calc(168px + env(safe-area-inset-bottom));}
+    #btnFire{width:88px;height:88px;font-size:19px;}
+    #btnReload{right:118px;bottom:calc(86px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
+    #btnSwap{right:118px;bottom:calc(22px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:18px;}
+    #weaponBox{padding:6px 14px;}
+    #minimapWrap{width:96px;height:96px;}
+  }
   @media (max-width:520px){
     .card h1{font-size:24px;}
     .keys{grid-template-columns:1fr;font-size:12.5px;}
@@ -240,7 +248,7 @@
   </div>
 </div>
 
-<div id="rotateHint">لفّ الموبايل بالعرض 📱↻<br><span style="font-size:14px;opacity:.7">عشان تشوف اللعبة أحسن</span></div>
+<div id="rotateHint">لفّ الموبايل بالعرض ↻<br><span style="font-size:14px;opacity:.7">عشان تشوف اللعبة أحسن</span></div>
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
