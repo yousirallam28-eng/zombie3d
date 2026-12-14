@@ -610,8 +610,10 @@ function createZombie(typeName, x, z, hpMul, spdMul) {
   hpMul = hpMul || 1; spdMul = spdMul || 1;
   const T = ZTYPES[typeName] || ZTYPES.walker;
   const g = new THREE.Group();
-  const skinM = mat(T.skin);
-  const clothM = mat(T.cloth);
+  const skinHex = new THREE.Color(T.skin).offsetHSL(rnd(-0.03, 0.03), rnd(-0.08, 0.04), rnd(-0.07, 0.06)).getHex();
+  const clothHex = new THREE.Color(T.cloth).offsetHSL(rnd(-0.05, 0.05), rnd(-0.1, 0.05), rnd(-0.07, 0.07)).getHex();
+  const skinM = mat(skinHex);
+  const clothM = mat(clothHex);
   const pantsM = mat(0x33383f);
   const darkM = mat(0x14171b);
   const mats = [skinM, clothM, pantsM];
@@ -635,14 +637,15 @@ function createZombie(typeName, x, z, hpMul, spdMul) {
 
   g.add(legL, legR, torso, chest, head, jaw, eyeL, eyeR, armL, armR, shadow);
   g.position.set(x, 0, z);
-  g.scale.setScalar(T.scale);
+  const sc = T.scale * rnd(0.93, 1.07);
+  g.scale.setScalar(sc);
   scene.add(g);
 
   const z0 = {
     group: g, type: typeName, hp: T.hp * hpMul, maxHp: T.hp * hpMul,
-    speed: T.speed * spdMul, dmg: T.dmg, radius: T.radius * T.scale, score: T.score,
+    speed: T.speed * spdMul, dmg: T.dmg, radius: T.radius * sc, score: T.score,
     alive: true, dead: false, deathT: 0, attackCd: rnd(0, 0.6), phase: rnd(0, TAU),
-    mats: mats, hitFlash: 0, stagger: new THREE.Vector3(), scale: T.scale,
+    mats: mats, hitFlash: 0, stagger: new THREE.Vector3(), scale: sc,
     parts: { legL: legL, legR: legR, armL: armL, armR: armR, torso: torso, head: head }
   };
   zombies.push(z0);
@@ -1122,7 +1125,9 @@ function updateWaves(dt) {
         }
         const hpMul = 1 + (game.wave - 1) * 0.085;
         const spdMul = Math.min(1.55, 1 + (game.wave - 1) * 0.022);
-        createZombie(type, spot.x + rnd(-1.5, 1.5), spot.z + rnd(-1.5, 1.5), hpMul, spdMul);
+        const sp = new THREE.Vector3(spot.x + rnd(-1.5, 1.5), 0, spot.z + rnd(-1.5, 1.5));
+        resolveCollisions(sp, 0.7);   // never spawn inside a wall or a crate
+        createZombie(type, sp.x, sp.z, hpMul, spdMul);
         if (Math.random() < 0.25) Sfx.growl();
         game.spawnTimer = Math.max(0.28, 0.75 - game.wave * 0.03);
       }
@@ -1296,6 +1301,22 @@ function updateZombies(dt) {
     const dist = Math.hypot(dx, dz) || 0.001;
     const stopDist = 0.75 + z.radius;
 
+    // if a zombie cannot make progress for a few seconds, let it "find another way in"
+    if (z.lastPos === undefined) { z.lastPos = { x: g.position.x, z: g.position.z }; z.stuckT = 0; z.stuckCount = 0; }
+    z.stuckT += dt;
+    if (z.stuckT > 2) {
+      const moved = Math.hypot(g.position.x - z.lastPos.x, g.position.z - z.lastPos.z);
+      if (moved < 0.4 && dist > 4 && p.alive) z.stuckCount++; else z.stuckCount = 0;
+      z.lastPos.x = g.position.x; z.lastPos.z = g.position.z; z.stuckT = 0;
+      if (z.stuckCount >= 2) {
+        const a = Math.random() * TAU, r = rnd(9, 15);
+        const np = new THREE.Vector3(p.pos.x + Math.cos(a) * r, 0, p.pos.z + Math.sin(a) * r);
+        resolveCollisions(np, z.radius);
+        g.position.set(np.x, 0, np.z);
+        z.stuckCount = 0; z.lastPos.x = np.x; z.lastPos.z = np.z;
+      }
+    }
+
     z.attackCd -= dt;
     let lunge = 0;
     if (dist > stopDist && p.alive) {
@@ -1327,6 +1348,7 @@ function updateZombies(dt) {
         z.attackCd = 1.15;
         lunge = 1;
         takeDamage(z.dmg, g.position);
+        if (Math.random() < 0.45) Sfx.growl();
       }
       z.phase += dt * 1.2;
     }
@@ -1354,10 +1376,25 @@ function cacheHud() {
   hud.hpBar = $('healthBar'); hud.hpTxt = $('healthTxt'); hud.wave = $('waveNum');
   hud.zLeft = $('zLeft'); hud.score = $('score'); hud.mag = $('ammoMag');
   hud.res = $('ammoRes'); hud.wname = $('weaponName');
-  hud.hitmark = $('hitmark'); hud.banner = $('banner');
+  hud.hitmark = $('hitmark'); hud.banner = $('banner'); hud.lowhp = $('lowHp');
   hud.mini = $('minimap');
   hud.mctx = hud.mini.getContext('2d');
   hud.last = {};
+  // pre-render the static map (buildings) once
+  const base = document.createElement('canvas');
+  base.width = base.height = MAP_SIZE;
+  const bg = base.getContext('2d');
+  const h2 = MAP_SIZE / 2, sc = (h2 - 14) / ARENA;
+  bg.fillStyle = 'rgba(8,14,20,.9)';
+  bg.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+  bg.fillStyle = 'rgba(96,118,140,.6)';
+  for (let i = 0; i < colliders.length; i++) {
+    const b = colliders[i];
+    const w = (b.x2 - b.x1) * sc, hh = (b.z2 - b.z1) * sc;
+    if (w < 2 && hh < 2) continue;
+    bg.fillRect(h2 + b.x1 * sc, h2 + b.z1 * sc, w, hh);
+  }
+  hud.mapBase = base;
 }
 function setText(el, v) { if (el && el._v !== v) { el._v = v; el.textContent = v; } }
 
@@ -1368,6 +1405,7 @@ function updateHUD() {
     : hpPct > 0.28 ? 'linear-gradient(90deg,#e8b13a,#f2d45c)'
       : 'linear-gradient(90deg,#d63b3b,#ff7a6b)';
   setText(hud.hpTxt, fmt(player.hp));
+  if (hud.lowhp) hud.lowhp.style.opacity = hpPct <= 0.3 ? String(0.35 + (0.3 - hpPct) * 2) : '0';
   setText(hud.wave, String(game.wave));
   const left = aliveZombies() + game.spawnQueue.length;
   setText(hud.zLeft, game.waveActive ? 'باقي ' + left : 'الموجة الجاية…');
@@ -1394,16 +1432,8 @@ function drawMinimap() {
   g.clearRect(0, 0, S, S);
   g.save();
   g.beginPath(); g.arc(half, half, half - 2, 0, TAU); g.clip();
-  g.fillStyle = 'rgba(8,14,20,.9)'; g.fillRect(0, 0, S, S);
-
-  // buildings
-  g.fillStyle = 'rgba(90,110,130,.55)';
-  for (let i = 0; i < colliders.length; i++) {
-    const b = colliders[i];
-    const w = (b.x2 - b.x1) * scale, h = (b.z2 - b.z1) * scale;
-    if (w < 2 && h < 2) continue;
-    g.fillRect(half + b.x1 * scale, half + b.z1 * scale, w, h);
-  }
+  if (hud.mapBase) g.drawImage(hud.mapBase, 0, 0);
+  else { g.fillStyle = 'rgba(8,14,20,.9)'; g.fillRect(0, 0, S, S); }
 
   // pickups
   for (let i = 0; i < pickups.length; i++) {
@@ -1497,6 +1527,11 @@ function setupInput() {
     if (document.pointerLockElement === canvas) addLook(e.movementX || 0, e.movementY || 0, SENS_DESKTOP);
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // losing the mouse lock (Esc, alt-tab, clicking away) pauses instead of leaving the player defenceless
+  document.addEventListener('pointerlockchange', () => {
+    if (IS_TOUCH) return;
+    if (!document.pointerLockElement && game.state === 'playing') pauseGame();
+  });
 
   // ---- touch controls ----
   const layer = $('touchLayer');
@@ -1720,13 +1755,29 @@ function maybeShowRotate() {
    ============================================================ */
 let menuT = 0;
 let fps = 0, fpsAcc = 0, fpsFrames = 0;
+let qualityChecked = 0, qualityLevel = 1;
 
 function tick() {
   requestAnimationFrame(tick);
-  const dt = Math.min(0.05, clock.getDelta());
+  const raw = clock.getDelta();
+  const dt = Math.min(0.05, raw);
   game.time += dt;
-  fpsAcc += dt; fpsFrames++;
+  fpsAcc += raw; fpsFrames++;
   if (fpsAcc > 0.5) { fps = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0; }
+
+  // adaptive quality: if the device struggles, drop the render resolution once
+  if (game.state === 'playing') {
+    qualityChecked += raw;
+    if (qualityChecked > 4 && qualityLevel > 0.7) {
+      if (fps > 0 && fps < 34) {
+        qualityLevel = 0.7;
+        renderer.setPixelRatio(1);
+        onResize();
+      } else {
+        qualityLevel = 0.69; // already fine, stop checking
+      }
+    }
+  }
 
   if (game.state === 'playing') {
     readKeyboard();
@@ -1876,7 +1927,7 @@ function init() {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
     cam: () => ({ yaw: camYaw, pitch: camPitch, pos: camera.position.toArray() }),
-    stats: () => ({ state: game.state, wave: game.wave, hp: player.hp, score: game.score, kills: game.kills, zombies: zombies.length, alive: aliveZombies(), pickups: pickups.length, reloading: game.reloading, mag: curWeapon().mag, fps: Math.round(fps) }),
+    stats: () => ({ state: game.state, wave: game.wave, hp: player.hp, score: game.score, kills: game.kills, zombies: zombies.length, alive: aliveZombies(), pickups: pickups.length, reloading: game.reloading, mag: curWeapon().mag, fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles }),
     setCam: (y, p) => { camYaw = y; camPitch = p; },
     probe: () => {
       const o = camera.position.clone();

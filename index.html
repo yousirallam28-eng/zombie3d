@@ -72,6 +72,10 @@
   #damageFlash{position:absolute;inset:0;opacity:0;pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 32%,rgba(190,20,30,.72) 100%);
     transition:opacity .12s ease-out;}
+  #lowHp{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .4s;
+    background:radial-gradient(ellipse at center,transparent 45%,rgba(150,10,20,.55) 100%);
+    animation:lowhp 1.6s ease-in-out infinite;}
+  @keyframes lowhp{0%,100%{filter:brightness(.85);}50%{filter:brightness(1.25);}}
   #banner{position:absolute;left:50%;top:17%;line-height:1.4;transform:translate(-50%,-50%) scale(.9);
     font-size:30px;font-weight:800;text-align:center;opacity:0;transition:opacity .3s,transform .3s;
     text-shadow:0 3px 18px rgba(0,0,0,.9);color:#fff;white-space:nowrap;}
@@ -159,6 +163,7 @@
   <div id="hitmark"></div>
   <div id="banner"></div>
   <div id="damageFlash"></div>
+  <div id="lowHp"></div>
   <div id="bottomBar">
     <div id="weaponBox">
       <span id="weaponName">مسدس</span>
