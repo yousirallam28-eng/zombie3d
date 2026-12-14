@@ -596,6 +596,105 @@ function buildPlayerMesh() {
   player.gunModels[0].visible = true;
 }
 
+/* ---------------- first-person viewmodel ---------------- */
+let viewmodel = null;
+const VM_MUZZLE = [[0, 0.02, -0.3], [0, 0.045, -0.52], [0, 0.015, -0.63]];
+
+function buildViewmodel() {
+  const g = new THREE.Group();
+  const dark = mat(0x2b3036);
+  const mid = mat(0x4a535c);
+  const wood = mat(0x6a4d30);
+  const skin = mat(0xc79a76);
+  const sleeve = mat(0x2f4a35);
+  const B = (w, h, d, m, x, y, z) => boxMesh(w, h, d, m, x, y, z);
+
+  function gunModel(parts) {
+    const gg = new THREE.Group();
+    parts.forEach((q) => gg.add(q));
+    g.add(gg);
+    return gg;
+  }
+
+  const pistol = gunModel([
+    B(0.055, 0.075, 0.34, dark, 0, 0.01, -0.13),      // slide
+    B(0.05, 0.045, 0.3, mid, 0, -0.045, -0.12),       // frame
+    B(0.058, 0.17, 0.075, mid, 0, -0.13, 0.03),       // grip
+    B(0.03, 0.03, 0.06, dark, 0, 0.055, -0.26)        // muzzle block
+  ]);
+  const smg = gunModel([
+    B(0.06, 0.1, 0.46, dark, 0, 0, -0.18),            // receiver
+    B(0.05, 0.19, 0.07, mid, 0, -0.13, -0.09),        // magazine
+    B(0.045, 0.05, 0.22, mid, 0, 0.045, -0.4),        // barrel shroud
+    B(0.055, 0.14, 0.07, mid, 0, -0.11, 0.06),        // grip
+    B(0.05, 0.06, 0.2, wood, 0, 0.02, 0.14)           // stock
+  ]);
+  const shotgun = gunModel([
+    B(0.055, 0.07, 0.66, dark, 0, 0.015, -0.3),       // barrel
+    B(0.06, 0.06, 0.26, wood, 0, -0.04, -0.26),       // pump
+    B(0.055, 0.1, 0.18, wood, 0, -0.02, 0.13),        // stock
+    B(0.05, 0.13, 0.07, mid, 0, -0.11, 0.02)          // grip
+  ]);
+
+  // gripping hand + forearm (kept low so it runs off the bottom of the frame)
+  g.add(B(0.085, 0.11, 0.1, skin, 0.0, -0.1, 0.03));
+  g.add(B(0.09, 0.09, 0.26, sleeve, 0.025, -0.18, 0.22));
+  // support hand under the barrel
+  g.add(B(0.08, 0.075, 0.1, skin, -0.005, -0.095, -0.2));
+
+  const muzzle = new THREE.Object3D();
+  g.add(muzzle);
+
+  g.scale.setScalar(0.55);
+  g.position.set(0.15, -0.16, -0.5);
+  g.rotation.set(0.02, -0.13, 0.01);
+  camera.add(g);
+
+  const vmLight = new THREE.PointLight(0xfff0d6, 2.4, 2.6, 2);
+  vmLight.position.set(0.12, 0.18, 0.1);
+  camera.add(vmLight);
+
+  viewmodel = { group: g, guns: [pistol, smg, shotgun], muzzle: muzzle, lookX: 0, lookY: 0, kick: 0 };
+  viewmodel.guns.forEach((m, i) => { m.visible = i === 0; });
+  muzzle.position.set(VM_MUZZLE[0][0], VM_MUZZLE[0][1], VM_MUZZLE[0][2]);
+}
+
+function updateViewmodel(dt) {
+  if (!viewmodel) return;
+  const vm = viewmodel;
+  const decay = Math.max(0, 1 - dt * 9);
+  vm.lookX *= decay; vm.lookY *= decay;
+  vm.kick = Math.max(0, vm.kick - dt * 1.1);
+  const moving = Math.min(1, Math.hypot(input.move.x, input.move.y));
+  const ph = player.walkPhase;
+  const bobX = Math.sin(ph) * 0.014 * moving;
+  const bobY = Math.abs(Math.cos(ph)) * 0.012 * moving;
+  const rl = (game.reloading > 0 && game.reloadTotal > 0) ? 1 - game.reloading / game.reloadTotal : 0;
+  const dip = Math.sin(Math.PI * clamp(rl, 0, 1));
+  const k = vm.kick;
+  // narrower screens (portrait) need the gun pulled in a little
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const baseX = aspect < 1 ? 0.1 : 0.15;
+  const baseY = aspect < 1 ? -0.13 : -0.16;
+  vm.group.position.set(
+    baseX + bobX - vm.lookX * 0.35,
+    baseY - bobY - dip * 0.09 - vm.lookY * 0.22,
+    -0.5 + k * 0.14
+  );
+  vm.group.rotation.set(
+    0.02 - k * 0.7 + dip * 0.55,
+    -0.13 - vm.lookX * 0.8,
+    0.01 + dip * 0.3 + vm.lookX * 0.5
+  );
+}
+
+function selectViewModel(i) {
+  if (!viewmodel) return;
+  viewmodel.guns.forEach((m, k) => { m.visible = k === i; });
+  const o = VM_MUZZLE[i] || VM_MUZZLE[0];
+  viewmodel.muzzle.position.set(o[0], o[1], o[2]);
+}
+
 /* ---------------- zombie meshes ---------------- */
 const ZTYPES = {
   walker: { hp: 54, speed: 1.75, dmg: 9, radius: 0.42, score: 10, scale: 1.0, skin: 0x8c9b74, cloth: 0x4a3f35, growl: 1 },
@@ -892,7 +991,12 @@ function shoot() {
   Sfx.shoot(w.sfx);
   camera.getWorldDirection(_aimDir);
   const camPos = camera.position;
-  player.gunMount.getWorldPosition(_muzzlePos);
+  if (camMode === 'fp' && viewmodel) {
+    viewmodel.muzzle.getWorldPosition(_muzzlePos);
+    viewmodel.kick = 0.09;
+  } else {
+    player.gunMount.getWorldPosition(_muzzlePos);
+  }
 
   // muzzle flash at the gun, plus a light pop
   muzzle.flash(_muzzlePos, w.id === 'shotgun' ? 1.5 : 1.0);
@@ -967,6 +1071,7 @@ function switchWeapon(i) {
   if (game.reloading > 0) return;
   player.weapon = i;
   player.gunModels.forEach((m, k) => { m.visible = k === i; });
+  selectViewModel(i);
   Sfx.reload();
   game.hudDirty = true;
 }
@@ -1184,6 +1289,7 @@ function pointBlocked(p) {
 }
 
 let camYaw = 0, camPitch = -0.05, camDist = 5.2;
+let camMode = 'fp';   // 'fp' = من عين اللاعب (default) | 'tp' = من ورا الكتف
 
 function updatePlayer(dt) {
   const p = player;
@@ -1212,7 +1318,7 @@ function updatePlayer(dt) {
 
   // facing: aim direction while shooting, movement direction otherwise
   let targetYaw = p.yaw;
-  if (input.firing || game.state !== 'playing') targetYaw = camYaw;
+  if (camMode === 'fp' || input.firing || game.state !== 'playing') targetYaw = camYaw;
   else if (moving) targetYaw = Math.atan2(vx, vz);
   let dyaw = targetYaw - p.yaw;
   while (dyaw > Math.PI) dyaw -= TAU;
@@ -1238,11 +1344,34 @@ function updatePlayer(dt) {
 }
 
 function updateCamera(dt) {
-  camYaw -= input.look.x;
-  camPitch -= input.look.y;
+  const lookX = input.look.x, lookY = input.look.y;
+  camYaw -= lookX;
+  camPitch -= lookY;
   input.look.x = 0; input.look.y = 0;
   camPitch = clamp(camPitch, -1.0, 0.62);
+  if (viewmodel) {
+    viewmodel.lookX = clamp(viewmodel.lookX - lookX * 6, -0.08, 0.08);
+    viewmodel.lookY = clamp(viewmodel.lookY - lookY * 6, -0.08, 0.08);
+  }
 
+  // ---------- first person ----------
+  if (camMode === 'fp') {
+    const moving = Math.min(1, Math.hypot(input.move.x, input.move.y));
+    const bob = Math.sin(player.walkPhase * 2) * 0.016 * moving;
+    const eye = new THREE.Vector3(player.pos.x, 1.62 + player.group.position.y * 0.6 + bob, player.pos.z);
+    const cp0 = Math.cos(camPitch), sp0 = Math.sin(camPitch);
+    const f = new THREE.Vector3(Math.sin(camYaw) * cp0, sp0, Math.cos(camYaw) * cp0);
+    if (game.shake > 0.001) {
+      const sh = game.shake;
+      eye.x += rnd(-sh, sh) * 0.22; eye.y += rnd(-sh, sh) * 0.22; eye.z += rnd(-sh, sh) * 0.22;
+      game.shake = Math.max(0, game.shake - dt * 2.2);
+    }
+    camera.position.copy(eye);
+    camera.lookAt(eye.clone().addScaledVector(f, 12));
+    return;
+  }
+
+  // ---------- third person ----------
   const target = new THREE.Vector3(player.pos.x, 1.68 + player.group.position.y * 0.5, player.pos.z);
   const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
   const fwd = new THREE.Vector3(Math.sin(camYaw) * cp, sp, Math.cos(camYaw) * cp);
@@ -1507,6 +1636,7 @@ function setupInput() {
     if (e.code === 'Digit2') switchWeapon(1);
     if (e.code === 'Digit3') switchWeapon(2);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.sprint = true;
+    if (e.code === 'KeyV') setCamMode(camMode === 'fp' ? 'tp' : 'fp');
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => {
@@ -1597,6 +1727,11 @@ function setupInput() {
     }
   });
   [fireBtn, reloadBtn, swapBtn].forEach((b) => { b.style.pointerEvents = 'auto'; });
+  const camBtn = $('btnCam');
+  if (camBtn) camBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); setCamMode(camMode === 'fp' ? 'tp' : 'fp'); });
+  document.querySelectorAll('.segbtn').forEach((b) => {
+    b.addEventListener('click', () => setCamMode(b.dataset.cam));
+  });
   const pauseBtn = $('btnPause');
   if (pauseBtn) pauseBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pauseGame(); });
 }
@@ -1610,6 +1745,21 @@ function readKeyboard() {
   if (k['KeyA'] || k['ArrowLeft']) x -= 1;
   if (x || y) { input.move.x = x; input.move.y = y; }
   else if (!IS_TOUCH) { input.move.x = 0; input.move.y = 0; }
+}
+
+function setCamMode(m) {
+  camMode = (m === 'tp') ? 'tp' : 'fp';
+  try { localStorage.setItem('zombie3d_cam', camMode); } catch (e) { }
+  document.querySelectorAll('.segbtn').forEach((b) => {
+    if (b.dataset && b.dataset.cam) b.classList.toggle('on', b.dataset.cam === camMode);
+  });
+  applyCamVisibility();
+}
+
+function applyCamVisibility() {
+  const inGame = (game.state === 'playing' || game.state === 'paused' || game.state === 'over');
+  if (player.group) player.group.visible = !(camMode === 'fp' && inGame);
+  if (viewmodel) viewmodel.group.visible = (camMode === 'fp' && game.state === 'playing');
 }
 
 function requestLock() {
@@ -1679,6 +1829,7 @@ function resetGame() {
   player.weapon = 0;
   player.unlocked = [true, false, false];
   player.gunModels.forEach((m, i) => { m.visible = i === 0; });
+  selectViewModel(0);
   WEAPONS[0].mag = WEAPONS[0].magSize; WEAPONS[0].reserve = 60;
   WEAPONS[1].mag = WEAPONS[1].magSize; WEAPONS[1].reserve = 90;
   WEAPONS[2].mag = WEAPONS[2].magSize; WEAPONS[2].reserve = 24;
@@ -1792,6 +1943,7 @@ function tick() {
       if (game.reloading <= 0) finishReload();
     }
     updateCamera(dt);
+    updateViewmodel(dt);
     if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) hud.banner.classList.remove('show'); }
     game.hitmark = Math.max(0, game.hitmark - dt);
   } else if (game.state === 'menu') {
@@ -1809,6 +1961,7 @@ function tick() {
   tracers.update(dt);
   muzzle.update(dt);
   if (game.hudDirty && game.state !== 'menu') updateHUD();
+  applyCamVisibility();
   if (game.state !== 'menu') drawMinimap();
   renderer.render(scene, camera);
 }
@@ -1917,10 +2070,15 @@ function init() {
   scene.add(fill);
 
   buildPlayerMesh();
+  scene.add(camera);
+  buildViewmodel();
   cacheHud();
   setupInput();
   setupScreens();
   setupPWA();
+  let savedCam = 'fp';
+  try { savedCam = localStorage.getItem('zombie3d_cam') || 'fp'; } catch (e) { savedCam = 'fp'; }
+  setCamMode(savedCam);
   onResize();
 
   window.__game = {
@@ -1929,6 +2087,9 @@ function init() {
     cam: () => ({ yaw: camYaw, pitch: camPitch, pos: camera.position.toArray() }),
     stats: () => ({ state: game.state, wave: game.wave, hp: player.hp, score: game.score, kills: game.kills, zombies: zombies.length, alive: aliveZombies(), pickups: pickups.length, reloading: game.reloading, mag: curWeapon().mag, fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles }),
     setCam: (y, p) => { camYaw = y; camPitch = p; },
+    camMode: () => camMode,
+    setCamMode: setCamMode,
+    viewmodel: () => (viewmodel ? { visible: viewmodel.group.visible, pos: viewmodel.group.position.toArray() } : null),
     probe: () => {
       const o = camera.position.clone();
       const d = new THREE.Vector3(); camera.getWorldDirection(d);

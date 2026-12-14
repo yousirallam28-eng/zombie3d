@@ -102,6 +102,7 @@
   #btnReload{right:132px;bottom:calc(96px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:22px;}
   #btnSwap{right:132px;bottom:calc(26px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
   #btnPause{left:14px;top:calc(142px + env(safe-area-inset-top));width:46px;height:46px;font-size:14px;letter-spacing:1px;font-weight:700;}
+  #btnCam{left:14px;top:calc(196px + env(safe-area-inset-top));width:46px;height:46px;font-size:13px;font-weight:700;}
   @media (max-height:420px){ #btnPause{top:calc(118px + env(safe-area-inset-top));} }
 
   /* ---------- screens ---------- */
@@ -125,6 +126,13 @@
   .btn:active{transform:translateY(2px) scale(.99);box-shadow:0 6px 14px rgba(49,196,111,.3);}
   .btn.ghost{background:rgba(255,255,255,.08);color:#dce8f5;box-shadow:none;border:1px solid rgba(150,200,255,.25);
     margin-top:10px;font-size:16px;font-weight:600;}
+  .camrow{display:flex;align-items:center;gap:10px;justify-content:center;margin-bottom:14px;flex-wrap:wrap;}
+  .camrow .lbl{font-size:13px;opacity:.75;}
+  .seg{display:flex;background:rgba(255,255,255,.06);border:1px solid rgba(150,200,255,.22);
+    border-radius:11px;padding:3px;gap:3px;}
+  .segbtn{border:none;background:transparent;color:#cfe0f0;font-family:inherit;font-size:13px;
+    padding:8px 14px;border-radius:9px;cursor:pointer;transition:background .15s,color .15s;}
+  .segbtn.on{background:linear-gradient(180deg,#4aa8ff,#2b7fd4);color:#03121e;font-weight:700;}
   .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin:16px 0 20px;}
   .stat{background:rgba(255,255,255,.05);border-radius:12px;padding:12px 6px;}
   .stat .v{font-size:24px;font-weight:800;color:#ffd166;}
@@ -144,6 +152,8 @@
     #btnSwap{right:118px;bottom:calc(22px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:18px;}
     #weaponBox{padding:6px 14px;}
     #minimapWrap{width:96px;height:96px;}
+    #btnPause{top:calc(118px + env(safe-area-inset-top));}
+    #btnCam{top:calc(172px + env(safe-area-inset-top));}
   }
   @media (max-width:520px){
     .card h1{font-size:24px;}
@@ -189,6 +199,7 @@
   <button class="tbtn" id="btnReload">⟳</button>
   <button class="tbtn" id="btnSwap">⇄</button>
   <button class="tbtn" id="btnPause">II</button>
+  <button class="tbtn" id="btnCam">كام</button>
 </div>
 
 <!-- start -->
@@ -202,13 +213,20 @@
       <div><b>كليك شمال</b> — ضرب</div>
       <div><b>R</b> — إعادة التحميل</div>
       <div><b>1 / 2 / 3</b> — تبديل السلاح</div>
-      <div><b>Shift</b> — جري &nbsp;|&nbsp; <b>Esc</b> — وقفة</div>
+      <div><b>Shift</b> — جري &nbsp;|&nbsp; <b>V</b> — كاميرا &nbsp;|&nbsp; <b>Esc</b> — وقفة</div>
     </div>
     <div class="keys hidden" id="keysMobile">
       <div><b>العصا الشمال</b> — الحركة</div>
       <div><b>اسحب يمين الشاشة</b> — التصويب</div>
       <div><b>ضرب</b> — زرار الضرب (اضغط واستمر)</div>
-      <div><b>⟳</b> — إعادة التحميل &nbsp;|&nbsp; <b>⇄</b> — تبديل السلاح</div>
+      <div><b>⟳</b> — إعادة التحميل &nbsp;|&nbsp; <b>⇄</b> — تبديل السلاح &nbsp;|&nbsp; <b>كام</b> — تبديل الكاميرا</div>
+    </div>
+    <div class="camrow">
+      <span class="lbl">الكاميرا</span>
+      <div class="seg">
+        <button class="segbtn on" data-cam="fp">من عين اللاعب</button>
+        <button class="segbtn" data-cam="tp">من ورا الكتف</button>
+      </div>
     </div>
     <button class="btn" id="btnStart">ابدأ اللعب</button>
     <div id="installWrap">
@@ -228,6 +246,13 @@
   <div class="card">
     <h1>وقفة</h1>
     <p class="sub">اللعبة واقفة. كمّل لما تكون جاهز.</p>
+    <div class="camrow">
+      <span class="lbl">الكاميرا</span>
+      <div class="seg">
+        <button class="segbtn on" data-cam="fp">من عين اللاعب</button>
+        <button class="segbtn" data-cam="tp">من ورا الكتف</button>
+      </div>
+    </div>
     <button class="btn" id="btnResume">كمّل</button>
     <button class="btn ghost" id="btnRestartPause">من الأول</button>
   </div>
