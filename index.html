@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#080b10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>نجاة من الزومبي 3D</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="نجاة الزومبي">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{width:100%;height:100%;overflow:hidden;background:#080b10;color:#e8eef6;
+    font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic",Arial,sans-serif;
+    -webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none;}
+  #scene{position:fixed;inset:0;width:100%;height:100%;display:block;}
+  .hidden{display:none !important;}
+
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:10;}
+  #topbar{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;
+    padding:calc(10px + env(safe-area-inset-top)) 14px 0 14px;gap:10px;}
+  .panel{background:rgba(10,16,24,.55);border:1px solid rgba(120,180,255,.18);border-radius:12px;
+    padding:8px 12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:14px;}
+  #healthWrap{display:flex;align-items:center;gap:8px;min-width:170px;}
+  #heart{font-size:18px;line-height:1;}
+  #healthTrack{position:relative;flex:1;height:12px;border-radius:7px;background:rgba(255,255,255,.14);overflow:hidden;}
+  #healthBar{position:absolute;inset:0;width:100%;border-radius:7px;
+    background:linear-gradient(90deg,#31d07a,#8de36b);transition:width .18s linear,background .3s;}
+  #healthTxt{font-size:13px;min-width:32px;text-align:center;opacity:.9;}
+  #waveInfo{text-align:center;font-size:15px;letter-spacing:.3px;}
+  #waveInfo b{color:#ffd166;font-size:19px;}
+  #zLeft{display:block;font-size:12px;opacity:.8;margin-top:2px;}
+  #scoreInfo{position:absolute;top:calc(62px + env(safe-area-inset-top));right:14px;font-size:13px;
+    text-align:center;min-width:78px;}
+  #scoreInfo b{color:#7ee0ff;font-size:18px;display:block;}
+
+  #minimapWrap{position:absolute;top:calc(10px + env(safe-area-inset-top));left:14px;width:118px;height:118px;
+    border-radius:50%;overflow:hidden;border:2px solid rgba(140,200,255,.35);background:rgba(6,10,16,.72);
+    box-shadow:0 0 22px rgba(0,0,0,.55);}
+  #minimap{width:100%;height:100%;display:block;}
+
+  #crosshair{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;opacity:.9;}
+  #crosshair::before,#crosshair::after{content:"";position:absolute;background:rgba(255,255,255,.85);
+    box-shadow:0 0 3px rgba(0,0,0,.9);}
+  #crosshair::before{left:50%;top:0;width:2px;height:100%;margin-left:-1px;}
+  #crosshair::after{top:50%;left:0;height:2px;width:100%;margin-top:-1px;}
+  #crosshair .dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;
+    background:#ff5d5d;border-radius:50%;box-shadow:0 0 6px rgba(255,80,80,.9);}
+  #hitmark{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;opacity:0;
+    background:
+      linear-gradient(45deg,transparent 46%,#fff 46%,#fff 54%,transparent 54%),
+      linear-gradient(-45deg,transparent 46%,#fff 46%,#fff 54%,transparent 54%);
+    -webkit-mask:radial-gradient(circle at center,transparent 6px,#000 7px);mask:radial-gradient(circle at center,transparent 6px,#000 7px);}
+
+  #bottomBar{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));left:0;right:0;
+    display:flex;justify-content:center;align-items:flex-end;}
+  #weaponBox{display:flex;align-items:center;gap:14px;background:rgba(10,16,24,.6);
+    border:1px solid rgba(120,180,255,.18);border-radius:14px;padding:8px 16px;backdrop-filter:blur(6px);}
+  #weaponName{font-size:14px;opacity:.85;}
+  #ammo{font-size:15px;letter-spacing:.5px;}
+  #ammoMag{font-size:24px;color:#ffd166;font-weight:700;}
+  #ammoRes{opacity:.75;}
+  #weaponDots{display:flex;gap:5px;}
+  .wdot{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.22);}
+  .wdot.on{background:#7ee0ff;box-shadow:0 0 8px rgba(126,224,255,.8);}
+
+  #damageFlash{position:absolute;inset:0;opacity:0;pointer-events:none;
+    background:radial-gradient(ellipse at center,transparent 32%,rgba(190,20,30,.72) 100%);
+    transition:opacity .12s ease-out;}
+  #banner{position:absolute;left:50%;top:17%;line-height:1.4;transform:translate(-50%,-50%) scale(.9);
+    font-size:30px;font-weight:800;text-align:center;opacity:0;transition:opacity .3s,transform .3s;
+    text-shadow:0 3px 18px rgba(0,0,0,.9);color:#fff;white-space:nowrap;}
+  #banner.show{opacity:1;transform:translate(-50%,-50%) scale(1);}
+  #banner small{display:block;font-size:15px;font-weight:400;opacity:.85;margin-top:6px;color:#ffd166;}
+
+  /* ---------- mobile controls ---------- */
+  #touchLayer{position:fixed;inset:0;z-index:12;pointer-events:auto;touch-action:none;}
+  #stickBase{position:absolute;width:120px;height:120px;border-radius:50%;
+    border:2px solid rgba(150,210,255,.35);background:rgba(10,20,30,.28);opacity:0;
+    transition:opacity .15s;pointer-events:none;transform:translate(-50%,-50%);}
+  #stickBase.on{opacity:1;}
+  #stickThumb{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;
+    background:rgba(150,210,255,.55);border:2px solid rgba(255,255,255,.6);
+    transform:translate(-50%,-50%);box-shadow:0 0 18px rgba(120,200,255,.45);}
+  .tbtn{position:absolute;pointer-events:auto;border:none;border-radius:50%;color:#fff;
+    font-family:inherit;display:flex;align-items:center;justify-content:center;
+    background:rgba(12,22,34,.6);border:2px solid rgba(150,210,255,.3);
+    backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:transform .06s,background .1s;}
+  .tbtn:active,.tbtn.down{transform:scale(.93);background:rgba(60,140,210,.55);}
+  #btnFire{right:22px;bottom:calc(28px + env(safe-area-inset-bottom));width:104px;height:104px;font-size:22px;font-weight:800;letter-spacing:1px;
+    border-color:rgba(255,120,120,.45);background:rgba(70,20,24,.55);}
+  #btnFire:active,#btnFire.down{background:rgba(200,60,60,.6);}
+  #btnReload{right:132px;bottom:calc(96px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:22px;}
+  #btnSwap{right:132px;bottom:calc(26px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
+  #btnPause{left:14px;top:calc(142px + env(safe-area-inset-top));width:46px;height:46px;font-size:14px;letter-spacing:1px;font-weight:700;}
+  @media (max-height:420px){ #btnPause{top:calc(118px + env(safe-area-inset-top));} }
+
+  /* ---------- screens ---------- */
+  .screen{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+    padding:20px;background:radial-gradient(ellipse at 50% 30%,rgba(18,30,46,.86),rgba(4,7,11,.97) 70%);
+    backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);overflow-y:auto;}
+  .card{width:100%;max-width:560px;background:rgba(12,18,27,.9);border:1px solid rgba(120,180,255,.2);
+    border-radius:20px;padding:26px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6);}
+  .card h1{font-size:30px;letter-spacing:.5px;margin-bottom:6px;
+    background:linear-gradient(180deg,#fff,#8fc6ff);-webkit-background-clip:text;background-clip:text;color:transparent;}
+  .card h1 .tag{font-size:15px;color:#ff6b6b;-webkit-text-fill-color:#ff6b6b;vertical-align:super;}
+  .card p.sub{font-size:14px;opacity:.8;margin-bottom:18px;line-height:1.7;}
+  .keys{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;text-align:right;font-size:13px;
+    background:rgba(255,255,255,.04);border-radius:12px;padding:14px;margin-bottom:18px;line-height:1.5;}
+  .keys div{opacity:.9;}
+  .keys b{color:#7ee0ff;font-weight:600;}
+  .btn{display:inline-block;width:100%;padding:15px 20px;border:none;border-radius:14px;font-size:19px;
+    font-weight:700;font-family:inherit;color:#04121a;cursor:pointer;
+    background:linear-gradient(180deg,#8ce9a8,#31c46f);box-shadow:0 10px 26px rgba(49,196,111,.35);
+    transition:transform .08s,box-shadow .15s;}
+  .btn:active{transform:translateY(2px) scale(.99);box-shadow:0 6px 14px rgba(49,196,111,.3);}
+  .btn.ghost{background:rgba(255,255,255,.08);color:#dce8f5;box-shadow:none;border:1px solid rgba(150,200,255,.25);
+    margin-top:10px;font-size:16px;font-weight:600;}
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin:16px 0 20px;}
+  .stat{background:rgba(255,255,255,.05);border-radius:12px;padding:12px 6px;}
+  .stat .v{font-size:24px;font-weight:800;color:#ffd166;}
+  .stat .l{font-size:12px;opacity:.75;margin-top:3px;}
+  .hint{font-size:12px;opacity:.6;margin-top:14px;line-height:1.6;}
+  #rotateHint{position:fixed;inset:0;z-index:40;background:rgba(4,7,11,.94);display:none;
+    align-items:center;justify-content:center;text-align:center;padding:30px;font-size:18px;line-height:1.8;}
+  #rotateHint.show{display:flex;}
+  #loading{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
+    background:#080b10;font-size:16px;opacity:.9;}
+  #err{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
+    padding:30px;text-align:center;background:#0b0f14;font-size:15px;line-height:1.8;}
+  @media (max-width:520px){
+    .card h1{font-size:24px;}
+    .keys{grid-template-columns:1fr;font-size:12.5px;}
+    #minimapWrap{width:92px;height:92px;}
+    #banner{font-size:22px;}
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div class="panel" id="healthWrap">
+      <span id="heart">❤️</span>
+      <div id="healthTrack"><div id="healthBar"></div></div>
+      <span id="healthTxt">100</span>
+    </div>
+    <div class="panel" id="waveInfo">الموجة <b id="waveNum">1</b><span id="zLeft">باقي 0</span></div>
+    <div class="panel" id="scoreInfo">النقاط<br><b id="score">0</b></div>
+  </div>
+  <div id="minimapWrap"><canvas id="minimap" width="236" height="236"></canvas></div>
+  <div id="crosshair"><div class="dot"></div></div>
+  <div id="hitmark"></div>
+  <div id="banner"></div>
+  <div id="damageFlash"></div>
+  <div id="bottomBar">
+    <div id="weaponBox">
+      <span id="weaponName">مسدس</span>
+      <span id="ammo"><b id="ammoMag">12</b> / <span id="ammoRes">60</span></span>
+      <span id="weaponDots"></span>
+    </div>
+  </div>
+</div>
+
+<div id="touchLayer" class="hidden">
+  <div id="stickBase"><div id="stickThumb"></div></div>
+  <button class="tbtn" id="btnFire">ضرب</button>
+  <button class="tbtn" id="btnReload">⟳</button>
+  <button class="tbtn" id="btnSwap">⇄</button>
+  <button class="tbtn" id="btnPause">II</button>
+</div>
+
+<!-- start -->
+<div class="screen" id="startScreen">
+  <div class="card">
+    <h1>نجاة من الزومبي <span class="tag">3D</span></h1>
+    <p class="sub">مدينة مظلمة، موجات زومبي بتزيد كل مرة.<br>اقتل، اجمع ذخيرة ودوا، واعِش أطول وقت ممكن.</p>
+    <div class="keys" id="keysDesktop">
+      <div><b>W A S D</b> — الحركة</div>
+      <div><b>الماوس</b> — التصويب</div>
+      <div><b>كليك شمال</b> — ضرب</div>
+      <div><b>R</b> — إعادة التحميل</div>
+      <div><b>1 / 2 / 3</b> — تبديل السلاح</div>
+      <div><b>Shift</b> — جري &nbsp;|&nbsp; <b>Esc</b> — وقفة</div>
+    </div>
+    <div class="keys hidden" id="keysMobile">
+      <div><b>العصا الشمال</b> — الحركة</div>
+      <div><b>اسحب يمين الشاشة</b> — التصويب</div>
+      <div><b>ضرب</b> — زرار الضرب (اضغط واستمر)</div>
+      <div><b>⟳</b> — إعادة التحميل &nbsp;|&nbsp; <b>⇄</b> — تبديل السلاح</div>
+    </div>
+    <button class="btn" id="btnStart">ابدأ اللعب</button>
+    <div id="installWrap">
+      <button class="btn ghost hidden" id="btnInstall">ثبّت التطبيق على الشاشة الرئيسية</button>
+      <div class="hint hidden" id="installHelp">
+        <b>طريقة التثبيت:</b><br>
+        على أندرويد (Chrome): من قائمة ⋮ فوق يمين → «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».<br>
+        على آيفون (Safari): زرار المشاركة ⤴ → «إضافة إلى الشاشة الرئيسية».
+      </div>
+    </div>
+    <div class="hint">الصوت شغّال. لو حابب تلعب من غير صوت، اكتم الموبايل.<br>أفضل تجربة على الموبايل بالعرض الأفقي.</div>
+  </div>
+</div>
+
+<!-- pause -->
+<div class="screen hidden" id="pauseScreen">
+  <div class="card">
+    <h1>وقفة</h1>
+    <p class="sub">اللعبة واقفة. كمّل لما تكون جاهز.</p>
+    <button class="btn" id="btnResume">كمّل</button>
+    <button class="btn ghost" id="btnRestartPause">من الأول</button>
+  </div>
+</div>
+
+<!-- game over -->
+<div class="screen hidden" id="overScreen">
+  <div class="card">
+    <h1>خلصت اللعبة</h1>
+    <p class="sub">وصلت لآخر نفس. جرّب تاني واكسر رقمك.</p>
+    <div class="stats">
+      <div class="stat"><div class="v" id="ovWave">1</div><div class="l">الموجة</div></div>
+      <div class="stat"><div class="v" id="ovKills">0</div><div class="l">قتلى</div></div>
+      <div class="stat"><div class="v" id="ovScore">0</div><div class="l">النقاط</div></div>
+    </div>
+    <p class="sub" id="ovBest" style="margin-bottom:16px"></p>
+    <button class="btn" id="btnAgain">العب تاني</button>
+  </div>
+</div>
+
+<div id="rotateHint">لفّ الموبايل بالعرض 📱↻<br><span style="font-size:14px;opacity:.7">عشان تشوف اللعبة أحسن</span></div>
+<div id="loading">جاري التحميل…</div>
+<div id="err"></div>
+
+<script src="three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
