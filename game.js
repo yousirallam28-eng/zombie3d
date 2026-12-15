@@ -273,6 +273,90 @@ function propShadow(x, z, size) {
   return s;
 }
 
+let MAP_ID = 'city';
+
+function buildHospital(M) {
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2 + 6, ARENA * 2 + 6), new THREE.MeshLambertMaterial({ color: 0x9aa6a2 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.02;
+  scene.add(floor);
+  for (let i = -ARENA; i <= ARENA; i += 6) {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, 0.1), new THREE.MeshBasicMaterial({ color: 0x7d8a86 }));
+    line.rotation.x = -Math.PI / 2; line.position.set(0, 0.03, i);
+    scene.add(line);
+  }
+  const wallM = mat(0xb9c4c0), trimM = mat(0x5f7f78), bedM = mat(0xd8dedb), sheetM = mat(0x7fc7b6);
+  const crossM = new THREE.MeshBasicMaterial({ color: 0xd8342c });
+  const ward = (cx, cz, w, d) => {
+    solidBox(w, 3.2, 0.4, wallM, cx, 1.6, cz - d / 2, true);
+    solidBox(w, 3.2, 0.4, wallM, cx - w / 2, 1.6, cz, true);
+    solidBox(w, 3.2, 0.4, wallM, cx + w / 2, 1.6, cz, true);
+    solidBox(2.2, 3.2, 0.4, wallM, cx + w / 2 - 2.6, 1.6, cz - d / 2, true);
+    for (let i = 0; i < 3; i++) {
+      const bx = cx - w / 2 + 2.2 + i * 3.4, bz = cz + (i % 2 === 0 ? -1.2 : 1.4);
+      solidBox(1.1, 0.55, 2.1, bedM, bx, 0.55, bz, true);
+      boxMesh(1.0, 0.12, 1.9, sheetM, bx, 0.85, bz);
+      boxMesh(0.7, 0.12, 0.45, mat(0xf2f6f4), bx, 0.95, bz - 0.75);
+      propShadow(bx, bz, 2.2);
+    }
+    boxMesh(0.9, 0.24, 0.06, crossM, cx, 2.5, cz - d / 2 - 0.22);
+    boxMesh(0.24, 0.9, 0.06, crossM, cx, 2.5, cz - d / 2 - 0.22);
+    const l = new THREE.PointLight(0xd8fff2, 16, 18, 2);
+    l.position.set(cx, 3.0, cz);
+    scene.add(l);
+    ENV.lamps.push(l);
+    boxMesh(w * 0.7, 0.12, 0.5, mat(0xe8fffa), cx, 3.1, cz);
+  };
+  ward(-15, -12, 16, 12);
+  ward(14, 10, 15, 12);
+  ward(-4, 20, 14, 10);
+  solidBox(7, 1.1, 1.2, trimM, 2, 0.55, -22, true);
+  for (let i = 0; i < 5; i++) solidBox(0.7, 0.9, 0.7, bedM, -2 + i * 1.6, 0.45, -18, true);
+  for (let i = 0; i < 4; i++) {
+    const gx = -22 + i * 3.2, gz = 4 + (i % 2) * 3;
+    solidBox(0.9, 0.75, 2.0, bedM, gx, 0.75, gz, true);
+    propShadow(gx, gz, 2.0);
+  }
+  for (let i = 0; i < 6; i++) {
+    const c = boxMesh(0.06, 2.6, 1.8, mat(0x7fa8b8), -25 + i * 9, 1.3, -4);
+    scene.add(c);
+  }
+}
+
+function buildMetro(M) {
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2 + 6, ARENA * 2 + 6), new THREE.MeshLambertMaterial({ color: 0x2c3036 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.02;
+  scene.add(floor);
+  const platM = mat(0x585f66), railM = mat(0x8a9099), warnM = new THREE.MeshBasicMaterial({ color: 0xd8b53a });
+  solidBox(16, 1.0, ARENA * 2, platM, -ARENA + 8, 0.5, 0, true);
+  const warn = new THREE.Mesh(new THREE.PlaneGeometry(0.5, ARENA * 2), warnM);
+  warn.rotation.x = -Math.PI / 2; warn.position.set(-ARENA + 16.4, 1.02, 0);
+  scene.add(warn);
+  for (let k = 0; k < 2; k++) {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, ARENA * 2), railM);
+    r.position.set(-ARENA + 20 + k * 2.6, 0.1, 0);
+    scene.add(r);
+  }
+  for (let z = -ARENA; z < ARENA; z += 2.2) {
+    boxMesh(4.2, 0.12, 0.4, mat(0x3a3f45), -ARENA + 21.3, 0.06, z);
+  }
+  for (let z = -ARENA + 6; z < ARENA; z += 9) {
+    solidBox(1.2, 5.2, 1.2, mat(0x6b7078), 4, 2.6, z, true);
+    propShadow(4, z, 3.0);
+  }
+  solidBox(4.6, 3.4, 20, mat(0x8b9199), -ARENA + 21.3, 1.7, 6, true);
+  boxMesh(4.7, 0.9, 18, mat(0x1b2a33), -ARENA + 21.3, 2.4, 6);
+  for (let i = 0; i < 4; i++) {
+    const l = new THREE.PointLight(0xffe3a8, 12, 14, 2);
+    l.position.set(-ARENA + 21.3, 2.6, -2 + i * 5);
+    scene.add(l);
+    ENV.lamps.push(l);
+  }
+  for (let i = 0; i < 5; i++) solidBox(0.8, 0.5, 2.4, mat(0x6b4f33), -ARENA + 4, 0.75, -20 + i * 9, true);
+  for (let i = 0; i < 3; i++) solidBox(1.0, 1.7, 0.8, mat(0x3f4a52), -ARENA + 12, 1.35, -14 + i * 11, true);
+  solidBox(2, 5.5, 6, mat(0x14171b), -ARENA + 21.3, 2.75, -ARENA + 1, true);
+  solidBox(2, 5.5, 6, mat(0x14171b), -ARENA + 21.3, 2.75, ARENA - 1, true);
+}
+
 function addDoor(x, z, w) {
   const postM = mat(0x4a4e56), panelM = mat(0x6f8494), trimM = mat(0x8a9099);
   solidBox(0.55, 3.1, 0.7, postM, x - w / 2 - 0.28, 1.55, z, true);
@@ -408,6 +492,7 @@ function updateEnvironment(dt) {
 }
 
 function buildWorld() {
+  MAP_ID = (CFG.map && MAPS[CFG.map]) ? CFG.map : 'city';
   const M = {
     asphalt: new THREE.MeshLambertMaterial({ map: TEX.asphalt }),
     concrete: new THREE.MeshLambertMaterial({ map: TEX.concrete }),
@@ -465,6 +550,7 @@ function buildWorld() {
     }
   }
 
+  if (MAP_ID === 'city') {
   /* ---- house (ruined, open roof) ---- */
   (function house() {
     const cx = -17, cz = -15, w = 15, d = 12, h = 3.6, t = 0.45;
@@ -587,6 +673,9 @@ function buildWorld() {
   sandbags(-6.6, -3, 0);
   sandbags(7.6, 20, 0);
   sandbags(-13, 22, Math.PI / 2);
+  }
+  if (MAP_ID === 'hospital') buildHospital(M);
+  if (MAP_ID === 'metro') buildMetro(M);
 
   /* ---- explosive barrels ---- */
   function barrel(x, z, explosive, burning) {
@@ -2687,7 +2776,8 @@ function aimAssist(dt) {
 /* ============================================================
    v12: SETTINGS, STATS, ACHIEVEMENTS, DAMAGE NUMBERS, BIG MAP
    ============================================================ */
-const CFG = { sens: 1, vol: 0.55, quality: 'high', dmgNums: true, btnSize: 'normal', hand: 'right', character: 'soldier' };
+const CFG = { sens: 1, vol: 0.55, quality: 'high', dmgNums: true, btnSize: 'normal', hand: 'right', character: 'soldier', map: 'city' };
+const MAPS = { city: 'الشارع', hospital: 'المستشفى', metro: 'المترو' };
 const CHARS = {
   soldier: { name: 'جندي', hp: 100, walk: 4.1, run: 6.3, dmg: 1, reload: 1, desc: 'متوازن' },
   scout: { name: 'سريع', hp: 80, walk: 4.9, run: 7.4, dmg: 0.92, reload: 0.8, desc: 'أسرع وأخف' },
@@ -2949,6 +3039,12 @@ function updateBigMap(dt) {
 }
 
 /* ---------------- settings screen wiring ---------------- */
+function applyMapPick() {
+  document.querySelectorAll('.segbtn[data-map]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.map === CFG.map);
+  });
+}
+
 function applyCharacter() {
   document.querySelectorAll('.segbtn[data-ch]').forEach((b) => {
     b.classList.toggle('on', b.dataset.ch === CFG.character);
@@ -2979,6 +3075,11 @@ function setupSettings() {
   document.querySelectorAll('.segbtn[data-bs]').forEach((b) => b.addEventListener('click', () => {
     CFG.btnSize = (b.dataset.bs === 'big') ? 'big' : 'normal';
     applyCfg(); saveCfg();
+  }));
+  document.querySelectorAll('.segbtn[data-map]').forEach((b) => b.addEventListener('click', () => {
+    if (CFG.map === b.dataset.map) return;
+    CFG.map = b.dataset.map; saveCfg();
+    location.reload();
   }));
   document.querySelectorAll('.segbtn[data-ch]').forEach((b) => b.addEventListener('click', () => {
     CFG.character = b.dataset.ch; saveCfg(); applyCharacter();
@@ -3504,6 +3605,7 @@ function init() {
   camera.position.set(0, 11, 24);
   clock = new THREE.Clock();
 
+  loadCfg();          // the map choice comes from storage, so load it before building the world
   buildTextures();
   buildGeometry();
   buildWorld();
@@ -3536,8 +3638,9 @@ function init() {
   applyCfg();
   renderAch();
   applyCharacter();
+  applyMapPick();
 
-  window.__version = 'v18-weather-doors';
+  window.__version = 'v19-maps';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
