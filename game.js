@@ -1003,6 +1003,7 @@ function shoot() {
   particles.burst(_muzzlePos, 5, { color: SPARK, speed: 1.4, size: 0.09, life: 0.25, up: 0.4, gravity: 3 });
 
   game.shake = Math.min(0.5, game.shake + w.recoil * 6);
+  cgap = Math.min(24, cgap + 6);
   // recoil kicks the view up a little
   camPitch = clamp(camPitch + w.recoil * 0.9, -1.0, 0.65);
   camYaw += rnd(-w.recoil, w.recoil) * 0.35;
@@ -1505,7 +1506,7 @@ function cacheHud() {
   hud.hpBar = $('healthBar'); hud.hpTxt = $('healthTxt'); hud.wave = $('waveNum');
   hud.zLeft = $('zLeft'); hud.score = $('score'); hud.mag = $('ammoMag');
   hud.res = $('ammoRes'); hud.wname = $('weaponName');
-  hud.hitmark = $('hitmark'); hud.banner = $('banner'); hud.lowhp = $('lowHp');
+  hud.hitmark = $('hitmark'); hud.banner = $('banner'); hud.lowhp = $('lowHp'); hud.cross = $('crosshair');
   hud.mini = $('minimap');
   hud.mctx = hud.mini.getContext('2d');
   hud.last = {};
@@ -1548,6 +1549,15 @@ function updateHUD() {
 }
 
 let bannerTimer = 0;
+let cgap = IS_TOUCH ? 12 : 10, lastCgap = -1;
+function updateCrosshair(dt) {
+  const base = IS_TOUCH ? 12 : 10;
+  cgap = lerp(cgap, base, Math.min(1, dt * 9));
+  if (hud.cross && Math.abs(cgap - lastCgap) > 0.2) {
+    hud.cross.style.setProperty('--gap', cgap.toFixed(1) + 'px');
+    lastCgap = cgap;
+  }
+}
 function showBanner(title, sub) {
   hud.banner.innerHTML = title + (sub ? '<small>' + sub + '</small>' : '');
   hud.banner.classList.add('show');
@@ -1613,11 +1623,33 @@ function drawMinimap() {
    ============================================================ */
 const input = { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, firing: false, firePressed: false, sprint: false, keys: {} };
 const SENS_DESKTOP = 0.0023;
-const SENS_TOUCH = 0.0052;
+const SENS_TOUCH = 0.0055;
+let sensMul = 1;              // من شريط الحساسية في الإعدادات
+let lastLookTouch = -99;      // آخر لحظة المستخدم حرّك الكاميرا بصباعه
 
 function addLook(dx, dy, sens) {
-  input.look.x -= dx * sens;   // updateCamera subtracts this -> dragging right turns right
-  input.look.y += dy * sens;
+  // dx > 0 means the finger/mouse moved right. updateCamera does camYaw -= lookX, and because the
+  // forward vector is (sin yaw, ., cos yaw), a smaller yaw swings the view toward screen-right.
+  // So look.x must carry the raw drag direction (no negation) for "drag right -> turn right".
+  input.look.x += dx * sens;
+  input.look.y += dy * sens;   // drag down -> pitch down (normal shooter behaviour)
+}
+
+// touch look: small finger moves stay fine (precise aim), fast flicks turn quickly
+function addLookTouch(dx, dy) {
+  const mag = Math.hypot(dx, dy);
+  const accel = 0.55 + 0.65 * Math.min(1, mag / 10);
+  const s = SENS_TOUCH * sensMul * accel;
+  input.look.x += dx * s;
+  input.look.y += dy * s;
+}
+
+function setSens(v) {
+  sensMul = clamp(v, 0.4, 2);
+  try { localStorage.setItem('zombie3d_sens', String(sensMul)); } catch (e) { }
+  const pct = Math.round(sensMul * 100) + '%';
+  document.querySelectorAll('.sensRange').forEach((r) => { r.value = String(Math.round(sensMul * 100)); });
+  document.querySelectorAll('.sensVal').forEach((el) => { el.textContent = pct; });
 }
 
 function setupInput() {
@@ -1678,16 +1710,22 @@ function setupInput() {
   }
   function hideStick() { stickBase.classList.remove('on'); }
 
+  // pointer capture keeps the drag alive even when the finger slides over a button
+  function grab(id) { try { layer.setPointerCapture(id); } catch (err) { } }
+  const STICK_ZONE = 0.44;   // left share of the screen starts the joystick, everything else aims
+
   layer.addEventListener('pointerdown', (e) => {
     if (game.state !== 'playing') return;
-    const leftSide = e.clientX < window.innerWidth * 0.46;
-    if (leftSide && stickId === null) {
+    const inStickZone = e.clientX < window.innerWidth * STICK_ZONE;
+    if (inStickZone && stickId === null) {
       stickId = e.pointerId;
+      grab(e.pointerId);
       stickOrigin = { x: e.clientX, y: e.clientY };
       showStick(e.clientX, e.clientY);
       input.move.x = 0; input.move.y = 0;
-    } else if (!leftSide && lookId === null) {
+    } else if (!inStickZone && lookId === null) {
       lookId = e.pointerId;
+      grab(e.pointerId);
       lookLast = { x: e.clientX, y: e.clientY };
     }
   });
@@ -1698,11 +1736,16 @@ function setupInput() {
       const d = Math.hypot(dx, dy);
       if (d > STICK_R) { dx = (dx / d) * STICK_R; dy = (dy / d) * STICK_R; }
       stickThumb.style.transform = 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))';
-      input.move.x = dx / STICK_R;
-      input.move.y = -dy / STICK_R;
+      const mag = Math.hypot(dx, dy);
+      if (mag < 6) { input.move.x = 0; input.move.y = 0; }
+      else {
+        input.move.x = dx / STICK_R;
+        input.move.y = -dy / STICK_R;
+      }
     } else if (e.pointerId === lookId) {
-      addLook(e.clientX - lookLast.x, e.clientY - lookLast.y, SENS_TOUCH);
+      const dx = e.clientX - lookLast.x, dy = e.clientY - lookLast.y;
       lookLast = { x: e.clientX, y: e.clientY };
+      if (dx || dy) { addLookTouch(dx, dy); lastLookTouch = game.time; }
     }
   });
   function endPointer(e) {
@@ -1713,7 +1756,7 @@ function setupInput() {
   }
   layer.addEventListener('pointerup', endPointer);
   layer.addEventListener('pointercancel', endPointer);
-  layer.addEventListener('pointerleave', endPointer);
+  layer.addEventListener('lostpointercapture', endPointer);
 
   const fireBtn = $('btnFire'), reloadBtn = $('btnReload'), swapBtn = $('btnSwap');
   fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); input.firing = true; input.firePressed = true; fireBtn.classList.add('down'); });
@@ -1771,6 +1814,7 @@ function requestLock() {
 /* ---------------- aim assist (touch) ---------------- */
 function aimAssist(dt) {
   if (!IS_TOUCH || !input.firing) return;
+  if (game.time - lastLookTouch < 0.3) return;   // never fight the player's own aim
   let best = null, bestScore = 1e9;
   for (let i = 0; i < zombies.length; i++) {
     const z = zombies[i];
@@ -1788,8 +1832,8 @@ function aimAssist(dt) {
   }
   if (best) {
     const targetPitch = Math.atan2(1.5 * best.z.scale - 1.55, Math.max(1, best.d));
-    camYaw += best.ang * Math.min(1, dt * 3.2);
-    camPitch = lerp(camPitch, targetPitch, Math.min(1, dt * 2.2));
+    camYaw += best.ang * Math.min(1, dt * 2.2);
+    camPitch = lerp(camPitch, targetPitch, Math.min(1, dt * 1.6));
   }
 }
 
@@ -1946,6 +1990,7 @@ function tick() {
     updateViewmodel(dt);
     if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) hud.banner.classList.remove('show'); }
     game.hitmark = Math.max(0, game.hitmark - dt);
+    updateCrosshair(dt);
   } else if (game.state === 'menu') {
     menuT += dt;
     camera.position.set(Math.sin(menuT * 0.09) * 24, 11 + Math.sin(menuT * 0.15) * 2.2, Math.cos(menuT * 0.09) * 24);
@@ -1985,6 +2030,12 @@ function setupScreens() {
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing') pauseGame(); });
+  document.querySelectorAll('.sensRange').forEach((r) => {
+    r.addEventListener('input', () => setSens(parseInt(r.value, 10) / 100));
+  });
+  let savedSens = 1;
+  try { savedSens = parseFloat(localStorage.getItem('zombie3d_sens') || '1') || 1; } catch (e) { savedSens = 1; }
+  setSens(savedSens);
   $('keysDesktop').classList.toggle('hidden', IS_TOUCH);
   $('keysMobile').classList.toggle('hidden', !IS_TOUCH);
 }
@@ -2081,6 +2132,7 @@ function init() {
   setCamMode(savedCam);
   onResize();
 
+  window.__version = 'v9-aim-fixed';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -2088,6 +2140,8 @@ function init() {
     stats: () => ({ state: game.state, wave: game.wave, hp: player.hp, score: game.score, kills: game.kills, zombies: zombies.length, alive: aliveZombies(), pickups: pickups.length, reloading: game.reloading, mag: curWeapon().mag, fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles }),
     setCam: (y, p) => { camYaw = y; camPitch = p; },
     camMode: () => camMode,
+    project: (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); return [+v.x.toFixed(3), +v.y.toFixed(3)]; },
+    fwd: () => { const v = new THREE.Vector3(); camera.getWorldDirection(v); return [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; },
     setCamMode: setCamMode,
     viewmodel: () => (viewmodel ? { visible: viewmodel.group.visible, pos: viewmodel.group.position.toArray() } : null),
     probe: () => {
