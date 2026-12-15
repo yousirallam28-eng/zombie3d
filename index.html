@@ -139,6 +139,10 @@
   #toast.show{opacity:1;transform:translate(-50%,0);}
   #btnMap{position:absolute;left:14px;top:calc(134px + env(safe-area-inset-top));width:46px;height:46px;
     font-size:12px;font-weight:700;pointer-events:auto;z-index:13;}
+  #scopeVig{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .18s;z-index:11;
+    background:radial-gradient(circle at 50% 50%,rgba(0,0,0,0) 20%,rgba(0,0,0,.55) 46%,rgba(0,0,0,.94) 74%);}
+  body.scoped #scopeVig{opacity:1;}
+  body.scoped #crosshair{opacity:.3;}
   #bigMap{position:fixed;inset:0;z-index:26;display:none;align-items:center;justify-content:center;
     background:rgba(4,7,11,.86);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);}
   #bigMap.show{display:flex;}
@@ -272,6 +276,7 @@
     <span class="ring"></span><span class="dot"></span>
   </div>
   <div id="hitmark"></div>
+  <div id="scopeVig"></div>
   <div id="dmgLayer"></div>
   <div id="hitDir"><div class="hitarc"><i></i></div></div>
   <div id="toast"></div>
