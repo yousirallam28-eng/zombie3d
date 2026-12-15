@@ -135,7 +135,8 @@
   #btnSwap{right:132px;bottom:calc(26px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
   #btnPause{left:14px;top:calc(190px + env(safe-area-inset-top));width:46px;height:46px;font-size:14px;letter-spacing:1px;font-weight:700;}
   #btnCam{left:14px;top:calc(244px + env(safe-area-inset-top));width:46px;height:46px;font-size:13px;font-weight:700;}
-  @media (max-height:420px){ #btnMap{top:calc(124px + env(safe-area-inset-top));} #btnPause{top:calc(180px + env(safe-area-inset-top));} #btnCam{top:calc(234px + env(safe-area-inset-top));} }
+  #btnDoor{left:14px;top:calc(298px + env(safe-area-inset-top));width:46px;height:46px;font-size:13px;font-weight:700;}
+  @media (max-height:420px){ #btnMap{top:calc(124px + env(safe-area-inset-top));} #btnPause{top:calc(180px + env(safe-area-inset-top));} #btnCam{top:calc(234px + env(safe-area-inset-top));} #btnDoor{top:calc(288px + env(safe-area-inset-top));} }
 
 
   /* ---------- v12: damage numbers, hit direction, toast, map, settings ---------- */
@@ -204,6 +205,7 @@
   body.hand-left #btnSwap{right:auto;left:132px;}
   body.hand-left #btnPause{left:auto;right:14px;}
   body.hand-left #btnCam{left:auto;right:14px;}
+  body.hand-left #btnDoor{left:auto;right:14px;}
   body.hand-left #minimapWrap{left:auto;right:14px;}
   body.hand-left #scoreInfo{right:auto;left:14px;}
   body.hand-left #btnMap{left:auto;right:14px;}
@@ -284,6 +286,7 @@
     #btnMap{top:calc(112px + env(safe-area-inset-top));}
     #btnPause{top:calc(168px + env(safe-area-inset-top));}
     #btnCam{top:calc(222px + env(safe-area-inset-top));}
+    #btnDoor{top:calc(276px + env(safe-area-inset-top));}
   }
   @media (max-width:520px){
     .card h1{font-size:24px;}
@@ -314,6 +317,7 @@
   </div>
   <div id="minimapWrap"><canvas id="minimap" width="236" height="236"></canvas></div>
   <button class="tbtn" id="btnMap">خريطة</button>
+  <button class="tbtn" id="btnDoor">باب</button>
   <div id="crosshair">
     <span class="tick t"></span><span class="tick b"></span><span class="tick l"></span><span class="tick r"></span>
     <span class="ring"></span><span class="dot"></span>
@@ -367,7 +371,7 @@
       <div><b>1 / 2 / 3</b> — تبديل السلاح</div>
       <div><b>Shift</b> — جري &nbsp;|&nbsp; <b>V</b> — كاميرا &nbsp;|&nbsp; <b>Esc</b> — وقفة</div>
       <div><b>M</b> — الخريطة الكبيرة &nbsp;|&nbsp; <b>Space</b> — قفز &nbsp;|&nbsp; <b>Q</b> — دحرجة</div>
-      <div><b>G</b> — قنبلة</div>
+      <div><b>G</b> — قنبلة &nbsp;|&nbsp; <b>E</b> — افتح/اقفل باب قريب</div>
       <div><b>الإعدادات</b> — الصوت والجودة وحجم الأزرار</div>
     </div>
     <div class="keys hidden" id="keysMobile">
@@ -378,6 +382,7 @@
       <div><b>خريطة</b> — الخريطة الكبيرة &nbsp;|&nbsp; <b>II</b> — وقفة والإعدادات</div>
       <div><b>قفز</b> — تنط فوق الحواجز &nbsp;|&nbsp; <b>دبل تاب</b> على منطقة التصويب — دحرجة</div>
       <div><b>جري</b> — دفع العصا لآخرها (بيستهلك طاقة)</div>
+      <div><b>باب</b> — زرار «باب» بيقفل/يفتح أقرب باب عليك</div>
     </div>
     <div class="camrow">
       <span class="lbl">الكاميرا</span>
@@ -508,7 +513,7 @@
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
-<script src="three.min.js?v=17"></script>
-<script src="game.js?v=17"></script>
+<script src="three.min.js?v=18"></script>
+<script src="game.js?v=18"></script>
 </body>
 </html>

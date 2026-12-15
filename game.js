@@ -128,7 +128,8 @@ const Sfx = (function () {
       tone('sawtooth', 700, 1500, 0.55, 0.16);
       noise(0.5, 'bandpass', 1800, 2.5, 0.12, 1.1);
     },
-    spit() { if (ctx) noise(0.12, 'highpass', 2400, 1.2, 0.1, 1.6); }
+    spit() { if (ctx) noise(0.12, 'highpass', 2400, 1.2, 0.1, 1.6); },
+    door() { if (ctx) { noise(0.22, 'lowpass', 420, 1.0, 0.16, 0.8); tone('square', 180, 90, 0.16, 0.08); } }
   };
   return api;
 })();
@@ -248,6 +249,11 @@ function blobShadow(size, y) {
 const ARENA = 33;                 // playable half-size
 const colliders = [];             // {x1,z1,x2,z2,h}
 const barrels = [];
+const doors = [];
+const ENV = {
+  hemi: null, moon: null, fill: null, lamps: [], rain: null,
+  night: 1, target: 1, weather: 'clear', fogNear: 30, fogFar: 108, flash: 0, t: 0
+};
 const pickups = [];
 let scene, camera, renderer, clock;
 
@@ -265,6 +271,140 @@ function propShadow(x, z, size) {
   s.position.set(x, 0.025, z);
   scene.add(s);
   return s;
+}
+
+function addDoor(x, z, w) {
+  const postM = mat(0x4a4e56), panelM = mat(0x6f8494), trimM = mat(0x8a9099);
+  solidBox(0.55, 3.1, 0.7, postM, x - w / 2 - 0.28, 1.55, z, true);
+  solidBox(0.55, 3.1, 0.7, postM, x + w / 2 + 0.28, 1.55, z, true);
+  const header = boxMesh(w + 1.1, 0.4, 0.7, trimM, x, 3.3, z);
+  scene.add(header);
+  const panel = boxMesh(w, 2.75, 0.16, panelM, x, 1.38, z);
+  scene.add(panel);
+  const bars = boxMesh(w, 0.08, 0.2, trimM, x, 2.1, z);
+  scene.add(bars);
+  // doors start open: you close them yourself to hold a chokepoint
+  const col = { x1: x - w / 2, z1: z - 0.14, x2: x + w / 2, z2: z + 0.14, h: 2.75, off: true, door: true };
+  colliders.push(col);
+  panel.position.y = 3.6;
+  bars.position.y = 4.32;
+  doors.push({ x: x, z: z, w: w, panel: panel, bars: bars, col: col, open: true, broken: false, hp: 160, maxHp: 160 });
+  return doors[doors.length - 1];
+}
+function doorSetOpen(d, open) {
+  if (d.broken) return;
+  d.open = open;
+  d.col.off = open;
+  d.panel.position.y = open ? 3.6 : 1.38;
+  d.bars.position.y = open ? 4.32 : 2.1;
+  Sfx.door();
+}
+function nearestDoor(maxDist) {
+  let best = null, bd = maxDist;
+  for (let i = 0; i < doors.length; i++) {
+    const d = doors[i];
+    const dd = Math.hypot(d.x - player.pos.x, d.z - player.pos.z);
+    if (dd < bd) { bd = dd; best = d; }
+  }
+  return best;
+}
+function toggleNearestDoor() {
+  if (!player.alive || game.state !== 'playing') return;
+  const d = nearestDoor(4.0);
+  if (!d) { showToast('قرب من باب عشان تقفله'); return; }
+  if (d.broken) { showToast('الباب ده اتكسر خلاص'); return; }
+  doorSetOpen(d, !d.open);
+  showToast(d.open ? 'الباب اتفتح' : 'الباب اتقفل');
+}
+
+/* ---------------- environment: day / night / weather ---------------- */
+const SKIES = {
+  night: { sky: 0x0a1220, hemiSky: 0x8fa9cc, hemiGround: 0x24282e, hemiI: 2.1, dirC: 0xbcd2f0, dirI: 2.2, fillI: 1.1, lampI: 34, night: 1 },
+  dusk: { sky: 0x5c3a34, hemiSky: 0xd39a76, hemiGround: 0x2a2226, hemiI: 2.0, dirC: 0xffb070, dirI: 1.9, fillI: 0.9, lampI: 22, night: 0.55 },
+  day: { sky: 0x9cc2e4, hemiSky: 0xcfe2f4, hemiGround: 0x4a4f57, hemiI: 3.0, dirC: 0xfff3d6, dirI: 2.8, fillI: 1.5, lampI: 0, night: 0 }
+};
+const WEATHER = {
+  clear: { label: 'جو صافي', fogNear: 30, fogFar: 108, rain: 0 },
+  rain: { label: 'مطر', fogNear: 18, fogFar: 78, rain: 1 },
+  fog: { label: 'شبورة', fogNear: 8, fogFar: 46, rain: 0 },
+  storm: { label: 'عاصفة', fogNear: 14, fogFar: 62, rain: 1.35 }
+};
+const RAIN_N = IS_MOBILE ? 420 : 900;
+function makeRain() {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(RAIN_N * 3);
+  for (let i = 0; i < RAIN_N; i++) {
+    pos[i * 3] = rnd(-26, 26);
+    pos[i * 3 + 1] = rnd(0, 20);
+    pos[i * 3 + 2] = rnd(-26, 26);
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color: 0xa8c8e8, size: 0.1, transparent: true, opacity: 0.0, depthWrite: false });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  scene.add(pts);
+  return pts;
+}
+function setEnvironment(phaseName, weatherName) {
+  const P = SKIES[phaseName] || SKIES.night;
+  ENV.target = P.night;
+  ENV.sky = P;
+  ENV.weather = weatherName || 'clear';
+  const W = WEATHER[ENV.weather];
+  ENV.fogNear = W.fogNear; ENV.fogFar = W.fogFar;
+  if (ENV.rain) {
+    ENV.rain.material.opacity = ENV.weather === 'clear' ? 0 : 0.5;
+    ENV.rain.scale.setScalar(ENV.weather === 'storm' ? 1.15 : 1);
+  }
+}
+function updateEnvironment(dt) {
+  ENV.t += dt;
+  const k = Math.min(1, dt * 1.6);
+  ENV.night = lerp(ENV.night, ENV.target, k);
+  const P = SKIES.night;
+  const D = SKIES.day;
+  // blend between the night palette and the current target palette
+  const mix = ENV.night;
+  const c1 = new THREE.Color(D.sky), c2 = new THREE.Color(P.sky);
+  const sky = c1.lerp(c2, mix);
+  if (scene.background && scene.background.setHex) scene.background.copy(sky);
+  if (scene.fog) {
+    scene.fog.color.copy(sky);
+    scene.fog.near = lerp(scene.fog.near, ENV.fogNear, k);
+    scene.fog.far = lerp(scene.fog.far, ENV.fogFar, k);
+  }
+  if (ENV.hemi) {
+    ENV.hemi.intensity = lerp(ENV.hemi.intensity, lerp(D.hemiI, P.hemiI, mix) + (ENV.sky && ENV.sky === SKIES.dusk ? 0 : 0), k);
+    ENV.hemi.color.lerpColors(new THREE.Color(D.hemiSky), new THREE.Color(P.hemiSky), mix);
+  }
+  if (ENV.moon) {
+    ENV.moon.intensity = lerp(ENV.moon.intensity, lerp(D.dirI, P.dirI, mix), k);
+    ENV.moon.color.lerpColors(new THREE.Color(D.dirC), new THREE.Color(P.dirC), mix);
+  }
+  if (ENV.fill) ENV.fill.intensity = lerp(ENV.fill.intensity, lerp(D.fillI, P.fillI, mix), k);
+  for (let i = 0; i < ENV.lamps.length; i++) {
+    ENV.lamps[i].intensity = lerp(ENV.lamps[i].intensity, 34 * mix, k);
+  }
+  // lightning in a storm
+  if (ENV.weather === 'storm') {
+    if (Math.random() < dt * 0.12) ENV.flash = 1;
+  }
+  if (ENV.flash > 0) {
+    ENV.flash = Math.max(0, ENV.flash - dt * 3.2);
+    if (ENV.hemi) ENV.hemi.intensity += ENV.flash * 3.2;
+  }
+  // rain follows the player
+  if (ENV.rain && ENV.rain.material.opacity > 0.01) {
+    const pos = ENV.rain.geometry.attributes.position;
+    const arr = pos.array;
+    const fall = (ENV.weather === 'storm' ? 30 : 22) * dt;
+    for (let i = 0; i < arr.length; i += 3) {
+      arr[i + 1] -= fall;
+      if (arr[i + 1] < 0) { arr[i + 1] = 20; arr[i] = rnd(-26, 26); arr[i + 2] = rnd(-26, 26); }
+    }
+    pos.needsUpdate = true;
+    ENV.rain.position.set(player.pos.x, 0, player.pos.z);
+  }
 }
 
 function buildWorld() {
@@ -449,7 +589,7 @@ function buildWorld() {
   sandbags(-13, 22, Math.PI / 2);
 
   /* ---- explosive barrels ---- */
-  function barrel(x, z, explosive) {
+  function barrel(x, z, explosive, burning) {
     const m = new THREE.Mesh(GEO.cyl, explosive ? M.red : M.metal);
     m.scale.set(1.05, 1.25, 1.05);
     m.position.set(x, 0.62, z);
@@ -459,11 +599,19 @@ function buildWorld() {
     scene.add(rim);
     propShadow(x, z, 2.4);
     addCollider(x, z, 1.1, 1.1, 1.3);
-    if (explosive) barrels.push({ x: x, z: z, mesh: m, alive: true });
+    barrels.push({ x: x, z: z, mesh: m, alive: true, explosive: !!explosive, burning: !!burning, burnT: Math.random() * 0.4 });
   }
   barrel(8.6, 3.2, true); barrel(9.9, 4.1, true); barrel(-13.2, -5.5, true);
   barrel(15.6, 24.5, true); barrel(-4.5, -24, true); barrel(26, 8, true);
   barrel(-26, 12, false); barrel(-27, 13.4, false);
+  // burning barrels: they keep a fire going and hurt anything that walks into it
+  barrel(-6.5, -16.5, true, true); barrel(18.5, -8.5, true, true);
+  barrel(3.5, 20.5, true, true); barrel(-20.5, 3.5, true, true);
+
+  /* ---- doorways with doors you can close ---- */
+  addDoor(0, -13, 4.2);
+  addDoor(-14.5, 8.5, 4.2);
+  addDoor(14.5, -2.5, 4.2);
 
   /* ---- street lights ---- */
   const lampPositions = [[-8.6, -12], [8.6, 6], [-8.6, 18], [8.6, -20]];
@@ -486,6 +634,7 @@ function buildWorld() {
       const l = new THREE.PointLight(0xffc879, 34, 30, 2);
       l.position.set(bulbX, 6, p[1]);
       scene.add(l);
+      ENV.lamps.push(l);
     }
   });
 
@@ -1436,6 +1585,56 @@ function spawnPickup(type, x, z) {
   pickups.push({ type: type, mesh: g, t: 0, taken: false });
 }
 
+function updateBarrelsAndDoors(dt) {
+  const p = player;
+  for (let i = 0; i < barrels.length; i++) {
+    const b = barrels[i];
+    if (!b.alive || !b.burning) continue;
+    b.burnT -= dt;
+    if (b.burnT <= 0) {
+      b.burnT = 0.06;
+      particles.spawn(b.x + rnd(-0.3, 0.3), 1.35, b.z + rnd(-0.3, 0.3),
+        rnd(-0.3, 0.3), rnd(1.4, 2.6), rnd(-0.3, 0.3),
+        { r: 1, g: rnd(0.45, 0.75), b: 0.12 }, 0.16, 0.5, -1.2);
+    }
+    // burn anything standing in the fire
+    for (let j = 0; j < zombies.length; j++) {
+      const z = zombies[j];
+      if (!z.alive) continue;
+      const gp = z.group.position;
+      if (Math.hypot(gp.x - b.x, gp.z - b.z) < 2.1) {
+        damageZombie(z, 9 * dt, false, { x: gp.x, y: gp.y + 1.1, z: gp.z });
+        z.burn = Math.max(z.burn || 0, 0.8);
+      }
+    }
+    if (p.alive && Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < 1.9) takeDamage(6 * dt, new THREE.Vector3(b.x, 1, b.z));
+  }
+  // zombies break closed doors
+  for (let i = 0; i < doors.length; i++) {
+    const d = doors[i];
+    if (d.open || d.broken) continue;
+    let hitter = null;
+    for (let j = 0; j < zombies.length; j++) {
+      const z = zombies[j];
+      if (!z.alive) continue;
+      const gp = z.group.position;
+      if (Math.abs(gp.x - d.x) < d.w / 2 + 1.0 && Math.abs(gp.z - d.z) < 1.4) { hitter = z; break; }
+    }
+    if (hitter) {
+      d.hp -= 22 * dt;
+      if (Math.random() < dt * 3) particles.spawn(d.x + rnd(-1, 1), rnd(0.6, 2.2), d.z, rnd(-1, 1), rnd(0, 1), rnd(-1, 1),
+        { r: 0.8, g: 0.6, b: 0.3 }, 0.1, 0.35, 6);
+      if (d.hp <= 0) {
+        d.broken = true; d.col.off = true;
+        d.panel.position.y = 3.6; d.bars.position.y = 4.32;
+        Sfx.boom();
+        showToast('الباب اتكسر!');
+        game.hudDirty = true;
+      }
+    }
+  }
+}
+
 function updatePickups(dt) {
   for (let i = pickups.length - 1; i >= 0; i--) {
     const p = pickups[i];
@@ -1509,6 +1708,13 @@ function startWave(n) {
   game.spawnTimer = 0.4;
   game.hudDirty = true;
   Sfx.wave();
+  // each wave rolls a time of day and a weather
+  const phase = n % 3 === 1 ? 'night' : (n % 3 === 2 ? 'dusk' : 'day');
+  const wr = Math.random();
+  const weather = n === 1 ? 'clear' : (wr < 0.45 ? 'clear' : wr < 0.7 ? 'rain' : wr < 0.86 ? 'fog' : 'storm');
+  setEnvironment(phase, weather);
+  const phaseLabel = phase === 'night' ? 'ليل' : phase === 'dusk' ? 'مغرب' : 'نهار';
+  setTimeout(() => showToast('الموجة ' + n + ': ' + phaseLabel + ' — ' + WEATHER[weather].label), 900);
   showBanner('الموجة ' + n, game.spawnQueue.length + ' زومبي جايين');
   // unlock weapons
   WEAPONS.forEach((w, i) => {
@@ -1576,6 +1782,7 @@ function updateWaves(dt) {
 function resolveCollisions(pos, radius, skipBelow) {
   for (let i = 0; i < colliders.length; i++) {
     const b = colliders[i];
+    if (b.off) continue;
     if (skipBelow && b.h && b.h < skipBelow) continue;
     const cx = clamp(pos.x, b.x1, b.x2);
     const cz = clamp(pos.z, b.z1, b.z2);
@@ -2283,6 +2490,7 @@ function setupInput() {
     if (e.code === 'KeyG') throwGrenade();
     if (e.code === 'Space') { e.preventDefault(); doJump(); }
     if (e.code === 'KeyQ') doDash();
+    if (e.code === 'KeyE') toggleNearestDoor();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => {
@@ -2343,6 +2551,7 @@ function setupInput() {
     }
     if (tgt && tgt.id === 'btnNade') { throwGrenade(); return; }
     if (tgt && tgt.id === 'btnJump') { doJump(); return; }
+    if (tgt && tgt.id === 'btnDoor') { toggleNearestDoor(); return; }
     if (tgt && tgt.id === 'btnReload') { startReload(); return; }
     if (tgt && tgt.id === 'btnSwap') {
       for (let k = 1; k <= WEAPONS.length; k++) {
@@ -3164,6 +3373,8 @@ function tick() {
   updateBossBar();
     updateWaves(dt);
     updatePickups(dt);
+    updateBarrelsAndDoors(dt);
+    updateEnvironment(dt);
     tryFire();
     if (game.reloading > 0) {
       game.reloading -= dt;
@@ -3300,13 +3511,15 @@ function init() {
   muzzle = makeMuzzle();
   scene.add(particles.points);
 
-  scene.add(new THREE.HemisphereLight(0x8fa9cc, 0x24282e, 2.1));
-  const moonLight = new THREE.DirectionalLight(0xbcd2f0, 2.2);
-  moonLight.position.set(-40, 60, -30);
-  scene.add(moonLight);
-  const fill = new THREE.DirectionalLight(0x5a6f8c, 1.1);
-  fill.position.set(30, 25, 40);
-  scene.add(fill);
+  ENV.hemi = new THREE.HemisphereLight(0x8fa9cc, 0x24282e, 2.1);
+  scene.add(ENV.hemi);
+  ENV.moon = new THREE.DirectionalLight(0xbcd2f0, 2.2);
+  ENV.moon.position.set(-40, 60, -30);
+  scene.add(ENV.moon);
+  ENV.fill = new THREE.DirectionalLight(0x5a6f8c, 1.1);
+  ENV.fill.position.set(30, 25, 40);
+  scene.add(ENV.fill);
+  ENV.rain = makeRain();
 
   buildPlayerMesh();
   scene.add(camera);
@@ -3324,7 +3537,7 @@ function init() {
   renderAch();
   applyCharacter();
 
-  window.__version = 'v17-zombietypes';
+  window.__version = 'v18-weather-doors';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -3342,6 +3555,7 @@ function init() {
     zt: (t, x, z) => createZombie(t, x, z, 1, 1), zlist: () => zombies, acids: () => acids.length, bars: () => healthBars.length,
     dmgZ: damageZombie, los: (a, b) => hasLineOfSight(a, b), queue: (n) => buildWaveQueue(n),
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateZombies(dt); updateAcids(dt); updateHealthBars(); updateBossBar(); } },
+    env: ENV, doors: () => doors, door: toggleNearestDoor, collide: () => { resolveCollisions(player.pos, player.radius); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2)]; }, barrels: () => barrels, setEnv: setEnvironment, stepE: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateBarrelsAndDoors(dt); updateEnvironment(dt); } },
     up: () => { showUpgrades(); return upChoices.map((u) => u.id); }, buy: (id) => { const u = UPGRADES.filter((q) => q.id === id)[0]; if (u) buyUpgrade(u); },
     fov: () => Math.round(camera.fov), wpn: () => curWeapon().id, punch: punch,
     dmgCount: () => dmgNums.length, arcs: () => hitArcs.length, ach: () => ACH_ON,
