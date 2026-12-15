@@ -32,6 +32,7 @@
   #healthBar{position:absolute;inset:0;width:100%;border-radius:7px;
     background:linear-gradient(90deg,#31d07a,#8de36b);transition:width .18s linear,background .3s;}
   #healthTxt{font-size:13px;min-width:32px;text-align:center;opacity:.9;}
+  #armorTxt{font-size:11.5px;font-weight:700;color:#7ec8ff;white-space:nowrap;}
   #waveInfo{text-align:center;font-size:15px;letter-spacing:.3px;}
   #waveInfo b{color:#ffd166;font-size:19px;}
   #zLeft{display:block;font-size:12px;opacity:.8;margin-top:2px;}
@@ -116,6 +117,9 @@
     border-color:rgba(255,120,120,.45);background:rgba(70,20,24,.55);}
   #btnFire:active,#btnFire.down{background:rgba(200,60,60,.6);}
   #btnReload{right:132px;bottom:calc(96px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:22px;}
+  #btnNade{right:132px;bottom:calc(164px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
+  #nadeWrap{font-size:12px;opacity:.85;white-space:nowrap;}
+  #nadeWrap b{color:#ffb04d;font-size:15px;}
   #btnSwap{right:132px;bottom:calc(26px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
   #btnPause{left:14px;top:calc(190px + env(safe-area-inset-top));width:46px;height:46px;font-size:14px;letter-spacing:1px;font-weight:700;}
   #btnCam{left:14px;top:calc(244px + env(safe-area-inset-top));width:46px;height:46px;font-size:13px;font-weight:700;}
@@ -168,6 +172,7 @@
   .ach.on .mk{color:#ffd166;}
   body.hand-left #btnFire{right:auto;left:22px;}
   body.hand-left #btnReload{right:auto;left:132px;}
+  body.hand-left #btnNade{right:auto;left:132px;}
   body.hand-left #btnSwap{right:auto;left:132px;}
   body.hand-left #btnPause{left:auto;right:14px;}
   body.hand-left #btnCam{left:auto;right:14px;}
@@ -242,6 +247,7 @@
     #btnFire{width:88px;height:88px;font-size:19px;}
     #btnReload{right:118px;bottom:calc(86px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
     #btnSwap{right:118px;bottom:calc(22px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:18px;}
+    #btnNade{right:118px;bottom:calc(150px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
     #weaponBox{padding:6px 14px;}
     #minimapWrap{width:96px;height:96px;}
     #btnMap{top:calc(112px + env(safe-area-inset-top));}
@@ -265,6 +271,7 @@
       <span id="heart">❤️</span>
       <div id="healthTrack"><div id="healthBar"></div></div>
       <span id="healthTxt">100</span>
+      <span id="armorTxt" style="display:none"></span>
     </div>
     <div class="panel" id="waveInfo">الموجة <b id="waveNum">1</b><span id="zLeft">باقي 0</span></div>
     <div class="panel" id="scoreInfo">النقاط<br><b id="score">0</b></div>
@@ -286,6 +293,7 @@
   <div id="bottomBar">
     <div id="weaponBox">
       <span id="weaponName">مسدس</span>
+      <span id="nadeWrap">قنابل <b id="nadeCount">3</b></span>
       <span id="ammoWrap">
         <span id="ammo"><b id="ammoMag">12</b><span class="sep">/</span><span id="ammoRes">60</span></span>
         <span id="ammoCap">المخزن / الاحتياطي</span>
@@ -297,6 +305,7 @@
 <div id="touchLayer" class="hidden">
   <div id="stickBase"><div id="stickThumb"></div></div>
   <button class="tbtn" id="btnFire">ضرب</button>
+  <button class="tbtn" id="btnNade">قنبلة</button>
   <button class="tbtn" id="btnReload">⟳</button>
   <button class="tbtn" id="btnSwap">⇄</button>
   <button class="tbtn" id="btnPause">II</button>

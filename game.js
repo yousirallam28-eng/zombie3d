@@ -118,7 +118,9 @@ const Sfx = (function () {
     empty() { if (ctx) noise(0.05, 'highpass', 3200, 1, 0.18, 1.6); },
     flame() { if (ctx) noise(0.09, 'bandpass', 900, 0.7, 0.1, 0.6); },
     zap() { if (ctx) { tone('sawtooth', 1400, 220, 0.18, 0.2); noise(0.14, 'highpass', 2600, 1.5, 0.18, 1.4); } },
-    slash() { if (ctx) noise(0.12, 'highpass', 1800, 0.9, 0.16, 1.8); }
+    slash() { if (ctx) noise(0.12, 'highpass', 1800, 0.9, 0.16, 1.8); },
+    armorHit() { if (ctx) noise(0.1, 'bandpass', 2600, 2.5, 0.18, 1.2); },
+    throwNade() { if (ctx) noise(0.14, 'bandpass', 700, 1.2, 0.16, 0.9); }
   };
   return api;
 })();
@@ -528,7 +530,7 @@ function limb(w, h, d, material, x, y, z) {
 
 const player = {
   group: null, pos: new THREE.Vector3(0, 0, 8), yaw: 0, radius: 0.42,
-  hp: 100, maxHp: 100, alive: true, invuln: 0,
+  hp: 100, maxHp: 100, armor: 0, maxArmor: 100, grenades: 3, maxGrenades: 6, alive: true, invuln: 0,
   walkPhase: 0, bob: 0, recoilT: 0,
   weapon: 0, unlocked: [true, false, false, false, false, false, false, false],
   speedWalk: 4.1, speedRun: 6.3
@@ -1308,7 +1310,8 @@ function killZombie(z, headshot) {
   const r = Math.random();
   if (z.type === 'boss') { spawnPickup('medkit', gp.x, gp.z); spawnPickup('ammo', gp.x + 0.9, gp.z + 0.6); }
   else if (r < 0.16) spawnPickup('ammo', gp.x, gp.z);
-  else if (r < 0.24) spawnPickup('medkit', gp.x, gp.z);
+  else if (r < 0.22) spawnPickup('medkit', gp.x, gp.z);
+  else if (r < 0.27) spawnPickup('armor', gp.x, gp.z);
   game.hudDirty = true;
 }
 
@@ -1316,7 +1319,14 @@ function takeDamage(amount, fromPos) {
   if (!player.alive || game.state !== 'playing') return;
   if (player.invuln > 0) return;
   player.invuln = 0.32;
-  player.hp -= amount;
+  let dmg = amount;
+  if (player.armor > 0) {
+    const absorbed = Math.min(player.armor, dmg * 0.6);
+    player.armor = Math.max(0, player.armor - absorbed);
+    dmg -= absorbed;
+    Sfx.armorHit();
+  }
+  player.hp -= dmg;
   game.shake = Math.min(0.8, game.shake + 0.16 + amount * 0.006);
   Sfx.hurt();
   showHitDir(fromPos);
@@ -1333,13 +1343,16 @@ function spawnPickup(type, x, z) {
   if (type === 'ammo') {
     g.add(boxMesh(0.5, 0.3, 0.36, mat(0x9a7a2a), 0, 0, 0));
     g.add(boxMesh(0.52, 0.08, 0.38, mat(0x2a2a2a), 0, 0.06, 0));
+  } else if (type === 'armor') {
+    g.add(boxMesh(0.44, 0.42, 0.3, mat(0x2f6f9a), 0, 0, 0));
+    g.add(boxMesh(0.5, 0.12, 0.34, mat(0x9fd8ff), 0, 0.1, 0));
   } else {
     g.add(boxMesh(0.48, 0.34, 0.34, mat(0xe8eef4), 0, 0, 0));
     g.add(boxMesh(0.3, 0.1, 0.36, mat(0xc0392b), 0, 0.02, 0));
     g.add(boxMesh(0.1, 0.28, 0.36, mat(0xc0392b), 0, 0.02, 0));
   }
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: TEX.glow, color: type === 'ammo' ? 0xffd166 : 0x6ee7a0,
+    map: TEX.glow, color: type === 'ammo' ? 0xffd166 : (type === 'armor' ? 0x7ec8ff : 0x6ee7a0),
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55
   }));
   glow.scale.set(1.8, 1.8, 1);
@@ -1359,6 +1372,8 @@ function updatePickups(dt) {
     if (dx * dx + dz * dz < 1.5 * 1.5 && player.alive) {
       if (p.type === 'ammo') {
         WEAPONS.forEach((w) => { if (w.mag !== undefined) w.reserve = Math.min(w.maxReserve, w.reserve + Math.ceil(w.magSize * 1.2)); });
+      } else if (p.type === 'armor') {
+        player.armor = Math.min(player.maxArmor, player.armor + 40);
       } else {
         player.hp = Math.min(player.maxHp, player.hp + 35);
       }
@@ -1411,6 +1426,7 @@ function startWave(n) {
   if (n > 1) {
     spawnPickup('ammo', player.pos.x + rnd(-4, 4), player.pos.z + rnd(-4, 4));
     spawnPickup('medkit', player.pos.x + rnd(-5, 5), player.pos.z + rnd(-5, 5));
+    if (player.armor < player.maxArmor) spawnPickup('armor', player.pos.x + rnd(-5, 5), player.pos.z + rnd(-5, 5));
   }
 }
 
@@ -1447,6 +1463,7 @@ function updateWaves(dt) {
       STORE.waves++; saveStore(); checkAch();
       game.waveGap = 5.5;
       game.score += 60 * game.wave;
+      player.grenades = Math.min(player.maxGrenades, player.grenades + 1);
       showBanner('خلصت الموجة ' + game.wave, '+' + (60 * game.wave) + ' نقطة');
       game.hudDirty = true;
     }
@@ -1749,7 +1766,7 @@ function cacheHud() {
   hud.res = $('ammoRes'); hud.wname = $('weaponName');
   hud.hitmark = $('hitmark'); hud.banner = $('banner'); hud.lowhp = $('lowHp'); hud.cross = $('crosshair');
   hud.mini = $('minimap');
-  hud.dmgLayer = $('dmgLayer'); hud.hitDir = $('hitDir'); hud.toast = $('toast');
+  hud.dmgLayer = $('dmgLayer'); hud.hitDir = $('hitDir'); hud.toast = $('toast'); hud.armor = $('armorTxt'); hud.nade = $('nadeCount');
   hud.mctx = hud.mini.getContext('2d');
   hud.last = {};
   // pre-render the static map (buildings) once
@@ -1777,6 +1794,10 @@ function updateHUD() {
     : hpPct > 0.28 ? 'linear-gradient(90deg,#e8b13a,#f2d45c)'
       : 'linear-gradient(90deg,#d63b3b,#ff7a6b)';
   setText(hud.hpTxt, fmt(player.hp));
+  if (hud.armor) {
+    setText(hud.armor, player.armor > 0 ? 'درع ' + fmt(player.armor) : '');
+    hud.armor.style.display = player.armor > 0 ? '' : 'none';
+  }
   if (hud.lowhp) hud.lowhp.style.opacity = hpPct <= 0.3 ? String(0.35 + (0.3 - hpPct) * 2) : '0';
   setText(hud.wave, String(game.wave));
   const left = aliveZombies() + game.spawnQueue.length;
@@ -1787,6 +1808,7 @@ function updateHUD() {
   setText(hud.mag, melee ? '—' : (game.reloading > 0 ? '…' : String(w.mag)));
   setText(hud.res, melee ? '' : String(w.reserve));
   setText(hud.wname, w.name + (game.reloading > 0 ? ' (بيتملي)' : ''));
+  setText(hud.nade, String(player.grenades));
   hud.hitmark.style.opacity = game.hitmark > 0 ? '1' : '0';
   game.hudDirty = false;
 }
@@ -1820,7 +1842,7 @@ function drawMinimap() {
   // pickups
   for (let i = 0; i < pickups.length; i++) {
     const p = pickups[i];
-    g.fillStyle = p.type === 'ammo' ? '#ffd166' : '#6ee7a0';
+    g.fillStyle = p.type === 'ammo' ? '#ffd166' : (p.type === 'armor' ? '#7ec8ff' : '#6ee7a0');
     g.beginPath();
     g.arc(half + p.mesh.position.x * scale, half + p.mesh.position.z * scale, 3, 0, TAU);
     g.fill();
@@ -1919,6 +1941,7 @@ function setupInput() {
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.sprint = true;
     if (e.code === 'KeyV') setCamMode(camMode === 'fp' ? 'tp' : 'fp');
     if (e.code === 'KeyM') toggleBigMap();
+    if (e.code === 'KeyG') throwGrenade();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => {
@@ -1977,6 +2000,7 @@ function setupInput() {
       fireBtn.classList.add('down');
       return;
     }
+    if (tgt && tgt.id === 'btnNade') { throwGrenade(); return; }
     if (tgt && tgt.id === 'btnReload') { startReload(); return; }
     if (tgt && tgt.id === 'btnSwap') {
       for (let k = 1; k <= WEAPONS.length; k++) {
@@ -2402,6 +2426,82 @@ function setupSettings() {
 }
 
 /* ============================================================
+   GRENADES
+   ============================================================ */
+const grenades = [];
+let grenadeGeo = null, grenadeMat = null;
+function throwGrenade() {
+  if (game.state !== 'playing' || !player.alive) return;
+  if (player.grenades <= 0) { Sfx.empty(); showToast('مفيش قنابل'); return; }
+  player.grenades--;
+  if (!grenadeGeo) grenadeGeo = new THREE.SphereGeometry(0.14, 8, 6);
+  if (!grenadeMat) grenadeMat = mat(0x39482c);
+  const mesh = new THREE.Mesh(grenadeGeo, grenadeMat);
+  const cp = camera.position.clone();
+  camera.getWorldDirection(_aimDir);
+  mesh.position.copy(cp).addScaledVector(_aimDir, 0.6);
+  scene.add(mesh);
+  grenades.push({
+    mesh: mesh,
+    vel: new THREE.Vector3(_aimDir.x * 13, _aimDir.y * 13 + 4.2, _aimDir.z * 13),
+    fuse: 1.7
+  });
+  Sfx.throwNade();
+  game.hudDirty = true;
+}
+
+function explodeAt(pos, radius, dmg) {
+  Sfx.boom();
+  game.shake = Math.min(0.9, game.shake + 0.55);
+  particles.burst(pos, 34, { color: { r: 1, g: 0.62, b: 0.2 }, speed: 7, size: 0.22, life: 0.75, up: 1.4, gravity: 9 });
+  particles.burst(pos, 16, { color: { r: 0.35, g: 0.33, b: 0.3 }, speed: 4, size: 0.3, life: 1.1, up: 1.0, gravity: 2 });
+  for (let i = zombies.length - 1; i >= 0; i--) {
+    const z = zombies[i];
+    if (!z.alive) continue;
+    const gp = z.group.position;
+    const d = Math.hypot(gp.x - pos.x, gp.z - pos.z);
+    if (d > radius) continue;
+    const fall = 1 - 0.55 * (d / radius);
+    damageZombie(z, dmg * fall, false, { x: gp.x, y: gp.y + 1.1, z: gp.z });
+    z.burn = Math.max(z.burn || 0, 1.2);
+  }
+  // chain-detonate nearby barrels
+  barrels.forEach((b) => {
+    if (!b.alive) return;
+    const d = Math.hypot(b.x - pos.x, b.z - pos.z);
+    if (d < radius * 0.8) { b.alive = false; b.mesh.visible = false; explodeAt(new THREE.Vector3(b.x, 0.8, b.z), 4.2, 120); }
+  });
+}
+
+function updateGrenades(dt) {
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const g = grenades[i];
+    g.fuse -= dt;
+    g.vel.y -= 16 * dt;
+    g.mesh.position.x += g.vel.x * dt;
+    g.mesh.position.y += g.vel.y * dt;
+    g.mesh.position.z += g.vel.z * dt;
+    g.mesh.rotation.x += dt * 8;
+    if (g.mesh.position.y < 0.14) {
+      g.mesh.position.y = 0.14;
+      g.vel.y = Math.abs(g.vel.y) * 0.35;
+      g.vel.x *= 0.62; g.vel.z *= 0.62;
+    }
+    let near = false;
+    for (let k = 0; k < zombies.length; k++) {
+      const z = zombies[k];
+      if (!z.alive) continue;
+      if (Math.hypot(z.group.position.x - g.mesh.position.x, z.group.position.z - g.mesh.position.z) < 1.1) { near = true; break; }
+    }
+    if (g.fuse <= 0 || near) {
+      explodeAt(g.mesh.position.clone(), 4.6, 175);
+      scene.remove(g.mesh);
+      grenades.splice(i, 1);
+    }
+  }
+}
+
+/* ============================================================
    GAME FLOW
    ============================================================ */
 function tryFire() {
@@ -2429,7 +2529,10 @@ function clearWorldEntities() {
 function resetGame() {
   clearWorldEntities();
   player.hp = player.maxHp;
+  player.armor = 0;
+  player.grenades = 3;
   player.alive = true;
+  for (let gi = grenades.length - 1; gi >= 0; gi--) { scene.remove(grenades[gi].mesh); grenades.splice(gi, 1); }
   player.invuln = 0;
   player.pos.set(0, 0, -2);
   player.group.position.set(0, 0, -2);
@@ -2589,6 +2692,7 @@ function tick() {
     aimAssist(dt);
     updatePlayer(dt);
     updateStatus(dt);
+    updateGrenades(dt);
     updateZombies(dt);
     updateWaves(dt);
     updatePickups(dt);
@@ -2751,7 +2855,7 @@ function init() {
   applyCfg();
   renderAch();
 
-  window.__version = 'v13-weapons';
+  window.__version = 'v14-grenades-armor';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -2764,6 +2868,7 @@ function init() {
     setCamMode: setCamMode,
     over: gameOver, map: toggleBigMap, cfg: CFG,
     switch: switchWeapon, unlockAll: () => { player.unlocked = WEAPONS.map(() => true); },
+    nade: throwGrenade, nades: () => grenades.length,
     fov: () => Math.round(camera.fov), wpn: () => curWeapon().id, punch: punch,
     dmgCount: () => dmgNums.length, arcs: () => hitArcs.length, ach: () => ACH_ON,
     hurt: (n) => takeDamage(n || 10, { x: player.pos.x + 3, z: player.pos.z }),
