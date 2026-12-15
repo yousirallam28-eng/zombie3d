@@ -1624,7 +1624,7 @@ function drawMinimap() {
 /* ============================================================
    INPUT
    ============================================================ */
-const input = { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, firing: false, firePressed: false, sprint: false, keys: {} };
+const input = { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, firing: false, firePressed: false, fireHold: false, sprint: false, keys: {} };
 const SENS_DESKTOP = 0.0023;
 const SENS_TOUCH = 0.0055;
 let sensMul = 1;              // من شريط الحساسية في الإعدادات
@@ -1702,7 +1702,7 @@ function setupInput() {
   const layer = $('touchLayer');
   const stickBase = $('stickBase');
   const stickThumb = $('stickThumb');
-  let stickId = null, lookId = null, stickOrigin = { x: 0, y: 0 }, lookLast = { x: 0, y: 0 };
+  let stickId = null, lookId = null, fireId = null, stickOrigin = { x: 0, y: 0 }, lookLast = { x: 0, y: 0 };
   const STICK_R = 52;
 
   function showStick(x, y) {
@@ -1719,6 +1719,25 @@ function setupInput() {
 
   layer.addEventListener('pointerdown', (e) => {
     if (game.state !== 'playing') return;
+    const tgt = e.target;
+    // the fire button doubles as an aim surface: pressing shoots, dragging from it turns the camera
+    if (tgt && tgt.id === 'btnFire') {
+      if (fireId !== null) return;
+      fireId = e.pointerId;
+      grab(e.pointerId);
+      lookLast = { x: e.clientX, y: e.clientY };
+      input.firing = true; input.firePressed = true; input.fireHold = true;
+      fireBtn.classList.add('down');
+      return;
+    }
+    if (tgt && tgt.id === 'btnReload') { startReload(); return; }
+    if (tgt && tgt.id === 'btnSwap') {
+      for (let k = 1; k <= 3; k++) {
+        const n = (player.weapon + k) % 3;
+        if (player.unlocked[n]) { switchWeapon(n); break; }
+      }
+      return;
+    }
     const inStickZone = e.clientX < window.innerWidth * STICK_ZONE;
     if (inStickZone && stickId === null) {
       stickId = e.pointerId;
@@ -1749,7 +1768,7 @@ function setupInput() {
       } else {
         input.move.x = 0; input.move.y = 0;
       }
-    } else if (e.pointerId === lookId) {
+    } else if (e.pointerId === lookId || e.pointerId === fireId) {
       const dx = e.clientX - lookLast.x, dy = e.clientY - lookLast.y;
       lookLast = { x: e.clientX, y: e.clientY };
       if (dx || dy) { addLookTouch(dx, dy); lastLookTouch = game.time; }
@@ -1760,22 +1779,17 @@ function setupInput() {
       stickId = null; input.move.x = 0; input.move.y = 0; hideStick();
     }
     if (e.pointerId === lookId) lookId = null;
+    if (e.pointerId === fireId) {
+      fireId = null;
+      input.firing = false; input.fireHold = false;
+      if (fireBtn) fireBtn.classList.remove('down');
+    }
   }
   layer.addEventListener('pointerup', endPointer);
   layer.addEventListener('pointercancel', endPointer);
   layer.addEventListener('lostpointercapture', endPointer);
 
   const fireBtn = $('btnFire'), reloadBtn = $('btnReload'), swapBtn = $('btnSwap');
-  fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); input.firing = true; input.firePressed = true; fireBtn.classList.add('down'); });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => fireBtn.addEventListener(ev, () => { input.firing = false; fireBtn.classList.remove('down'); }));
-  reloadBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); startReload(); });
-  swapBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); e.stopPropagation();
-    for (let k = 1; k <= 3; k++) {
-      const n = (player.weapon + k) % 3;
-      if (player.unlocked[n]) { switchWeapon(n); break; }
-    }
-  });
   [fireBtn, reloadBtn, swapBtn].forEach((b) => { b.style.pointerEvents = 'auto'; });
   const camBtn = $('btnCam');
   if (camBtn) camBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); setCamMode(camMode === 'fp' ? 'tp' : 'fp'); });
@@ -1855,7 +1869,7 @@ function tryFire() {
     if (w.mag > 0) shoot(); else { Sfx.empty(); startReload(); }
     return;
   }
-  if (input.firing && w.auto && game.time - game.lastShot >= w.rate) {
+  if (input.firing && (w.auto || input.fireHold) && game.time - game.lastShot >= w.rate) {
     if (w.mag > 0) shoot(); else startReload();
   }
 }
@@ -1888,7 +1902,7 @@ function resetGame() {
   game.spawnQueue = []; game.spawnTimer = 0; game.waveGap = 0;
   game.reloading = 0; game.lastShot = 0; game.shake = 0; game.hitmark = 0;
   camYaw = 0; camPitch = -0.05;
-  input.move.x = 0; input.move.y = 0; input.firing = false; input.firePressed = false;
+  input.move.x = 0; input.move.y = 0; input.firing = false; input.firePressed = false; input.fireHold = false;
   game.hudDirty = true;
   updateHUD();
 }
@@ -1910,7 +1924,7 @@ function startGame() {
 function pauseGame() {
   if (game.state !== 'playing') return;
   game.state = 'paused';
-  input.firing = false; input.move.x = 0; input.move.y = 0;
+  input.firing = false; input.fireHold = false; input.move.x = 0; input.move.y = 0;
   $('pauseScreen').classList.remove('hidden');
   if (document.exitPointerLock) document.exitPointerLock();
 }
@@ -2139,7 +2153,7 @@ function init() {
   setCamMode(savedCam);
   onResize();
 
-  window.__version = 'v10-move-fixed';
+  window.__version = 'v11-firebutton-aim';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
