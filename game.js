@@ -122,7 +122,13 @@ const Sfx = (function () {
     armorHit() { if (ctx) noise(0.1, 'bandpass', 2600, 2.5, 0.18, 1.2); },
     throwNade() { if (ctx) noise(0.14, 'bandpass', 700, 1.2, 0.16, 0.9); },
     jump() { if (ctx) tone('sine', 320, 520, 0.12, 0.12); },
-    dash() { if (ctx) noise(0.18, 'bandpass', 1200, 1.1, 0.14, 1.5); }
+    dash() { if (ctx) noise(0.18, 'bandpass', 1200, 1.1, 0.14, 1.5); },
+    scream() {
+      if (!ctx) return;
+      tone('sawtooth', 700, 1500, 0.55, 0.16);
+      noise(0.5, 'bandpass', 1800, 2.5, 0.12, 1.1);
+    },
+    spit() { if (ctx) noise(0.12, 'highpass', 2400, 1.2, 0.1, 1.6); }
   };
   return api;
 })();
@@ -752,10 +758,17 @@ function selectViewModel(i) {
 
 /* ---------------- zombie meshes ---------------- */
 const ZTYPES = {
-  walker: { hp: 54, speed: 1.75, dmg: 9, radius: 0.42, score: 10, scale: 1.0, skin: 0x8c9b74, cloth: 0x4a3f35, growl: 1 },
-  runner: { hp: 34, speed: 3.6, dmg: 7, radius: 0.38, score: 15, scale: 0.94, skin: 0x9aa06a, cloth: 0x6b2f2f, growl: 1.6 },
-  brute: { hp: 200, speed: 1.3, dmg: 22, radius: 0.62, score: 40, scale: 1.5, skin: 0x7c8a68, cloth: 0x2f3a45, growl: 0.7 },
-  boss: { hp: 620, speed: 1.55, dmg: 32, radius: 0.85, score: 180, scale: 2.05, skin: 0x6f7a5a, cloth: 0x2a1030, growl: 0.5 }
+  walker: { hp: 54, speed: 1.75, dmg: 9, radius: 0.42, score: 10, scale: 1.0, skin: 0x8c9b74, cloth: 0x4a3f35, growl: 1, name: 'زومبي', col: '#ff4d4d' },
+  runner: { hp: 34, speed: 3.6, dmg: 7, radius: 0.38, score: 15, scale: 0.94, skin: 0x9aa06a, cloth: 0x6b2f2f, growl: 1.6, name: 'عدّاء', col: '#ff6b3d' },
+  brute: { hp: 200, speed: 1.3, dmg: 22, radius: 0.62, score: 40, scale: 1.5, skin: 0x7c8a68, cloth: 0x2f3a45, growl: 0.7, name: 'ضخم', col: '#ff8a4d' },
+  boss: { hp: 620, speed: 1.55, dmg: 32, radius: 0.85, score: 180, scale: 2.05, skin: 0x6f7a5a, cloth: 0x2a1030, growl: 0.5, name: 'الزعيم', col: '#ff4de0', boss: true },
+  crawler: { hp: 26, speed: 3.05, dmg: 6, radius: 0.3, score: 12, scale: 0.66, skin: 0x8a9a70, cloth: 0x3d4a33, growl: 1.8, name: 'زاحف', col: '#a8e05f', crawl: true },
+  exploder: { hp: 42, speed: 2.2, dmg: 0, radius: 0.46, score: 22, scale: 1.06, skin: 0xa8b06a, cloth: 0x7a2b1e, growl: 1.1, name: 'متفجر', col: '#ffb03d', boom: { r: 3.3, d: 34 } },
+  armored: { hp: 135, speed: 1.5, dmg: 14, radius: 0.47, score: 30, scale: 1.08, skin: 0x7d8a6a, cloth: 0x2b3138, growl: 0.9, name: 'مدرّع', col: '#c9d3dd', armor: 0.55 },
+  jumper: { hp: 46, speed: 2.5, dmg: 11, radius: 0.4, score: 24, scale: 0.95, skin: 0x94a06a, cloth: 0x5a2f4a, growl: 1.4, name: 'نطّاط', col: '#ffd166', leap: true },
+  spitter: { hp: 62, speed: 1.65, dmg: 9, radius: 0.42, score: 28, scale: 1.0, skin: 0x7f9a5c, cloth: 0x30422e, growl: 1.2, name: 'رامي', col: '#7bff9e', ranged: true },
+  screamer: { hp: 95, speed: 1.95, dmg: 8, radius: 0.44, score: 32, scale: 1.02, skin: 0x9a8f74, cloth: 0x4a1f33, growl: 1.0, name: 'صرّاخ', col: '#e07bff', scream: true },
+  ghost: { hp: 72, speed: 1.9, dmg: 12, radius: 0.42, score: 35, scale: 1.0, skin: 0xbcd8e0, cloth: 0x2a3b4a, growl: 0.8, name: 'شبح', col: '#9fe8ff', ghost: true }
 };
 
 const zombies = [];
@@ -790,6 +803,32 @@ function createZombie(typeName, x, z, hpMul, spdMul) {
   const shadow = blobShadow(1.35, 0.03);
 
   g.add(legL, legR, torso, chest, head, jaw, eyeL, eyeR, armL, armR, shadow);
+
+  // --- per-type extras ---
+  if (T.armor) {
+    const plateM = mat(0x9aa6b0, { metal: true });
+    const helmet = boxMesh(0.38, 0.22, 0.38, plateM, 0, 1.95, 0.03);
+    const vest = boxMesh(0.66, 0.5, 0.42, plateM, 0, 1.3, 0);
+    g.add(helmet, vest);
+    mats.push(plateM);
+  }
+  if (T.boom) {
+    const bellyM = mat(0x9ed36a);
+    bellyM.emissive = new THREE.Color(0x2f7a1e);
+    const belly = boxMesh(0.66, 0.5, 0.46, bellyM, 0, 1.18, 0.02);
+    g.add(belly);
+    mats.push(bellyM);
+  }
+  if (T.ghost) {
+    [skinM, clothM, pantsM].forEach((m) => { m.transparent = true; m.opacity = 0.38; m.depthWrite = false; });
+  }
+  if (T.crawl) {
+    legL.position.y = 0.5; legR.position.y = 0.5;
+    torso.position.y = 0.86; chest.position.y = 0.92; head.position.y = 1.3; jaw.position.y = 1.2;
+    eyeL.position.y = 1.34; eyeR.position.y = 1.34;
+    armL.position.y = 1.05; armR.position.y = 1.05;
+    torso.rotation.x = 0.55;
+  }
   g.position.set(x, 0, z);
   const sc = T.scale * rnd(0.93, 1.07);
   g.scale.setScalar(sc);
@@ -800,6 +839,9 @@ function createZombie(typeName, x, z, hpMul, spdMul) {
     speed: T.speed * spdMul, dmg: T.dmg, radius: T.radius * sc, score: T.score,
     alive: true, dead: false, deathT: 0, attackCd: rnd(0, 0.6), phase: rnd(0, TAU),
     mats: mats, hitFlash: 0, stagger: new THREE.Vector3(), scale: sc,
+    armorVal: T.armor || 0, sees: true, lostT: 0, losT: Math.random() * 0.4,
+    leapT: 0, leapCd: rnd(0.3, 1.4), leapDir: { x: 0, z: 1 }, leapTotal: 1,
+    spitCd: rnd(1.2, 2.6), screamCd: rnd(2, 5), stage: 0, bar: null,
     parts: { legL: legL, legR: legR, armL: armL, armR: armR, torso: torso, head: head }
   };
   zombies.push(z0);
@@ -1281,6 +1323,7 @@ let quietDmg = false;
 function damageZombie(z, dmg, headshot, point) {
   if (!z.alive) return;
   dmg *= (player.dmgMul || 1);
+  if (z.armorVal && !headshot) dmg *= (1 - z.armorVal);
   z.hp -= dmg;
   z.hitFlash = 1;
   const p = point || z.group.position;
@@ -1288,11 +1331,37 @@ function damageZombie(z, dmg, headshot, point) {
   particles.burst(new THREE.Vector3(p.x, p.y, p.z), headshot ? 12 : 7,
     { color: BLOOD, speed: headshot ? 3.4 : 2.4, size: 0.11, life: 0.6, up: 1.2, gravity: 11 });
   if (z.hp <= 0) killZombie(z, headshot);
+  else if (z.type === 'boss') {
+    const frac = z.hp / z.maxHp;
+    if (z.stage === 0 && frac < 0.66) {
+      z.stage = 1; z.speed *= 1.15;
+      showBanner('الزعيم غضبان', 'بيستدعي زومبي زيادة');
+      for (let k = 0; k < 3; k++) {
+        const a = Math.random() * TAU, r = rnd(2, 3.5);
+        createZombie('walker', z.group.position.x + Math.cos(a) * r, z.group.position.z + Math.sin(a) * r, 1.1, 1.05);
+      }
+    } else if (z.stage === 1 && frac < 0.33) {
+      z.stage = 2; z.speed *= 1.2; z.enraged = true;
+      showBanner('الزعيم في أقصى غضبه', 'ضرره وسرعته زادوا');
+      for (let k = 0; k < 2; k++) {
+        const a = Math.random() * TAU, r = rnd(2, 3.5);
+        createZombie('runner', z.group.position.x + Math.cos(a) * r, z.group.position.z + Math.sin(a) * r, 1.1, 1.1);
+      }
+    }
+  }
   game.hudDirty = true;
 }
 
 function killZombie(z, headshot) {
   z.alive = false; z.dead = true; z.deathT = 0;
+  removeBar(z);
+  if (z.type === 'exploder' && !z.exploded) {
+    z.exploded = true;
+    const T = ZTYPES.exploder;
+    setTimeout(() => {
+      if (game.state === 'playing') explodeAt(new THREE.Vector3(z.group.position.x, 0.9, z.group.position.z), T.boom.r, T.boom.d * 0.75);
+    }, 60);
+  }
   game.kills++;
   game.killStreak++;
   if (game.killStreak > game.streakBest) game.streakBest = game.killStreak;
@@ -1399,14 +1468,34 @@ for (let a = 0; a < 12; a++) {
 
 function buildWaveQueue(n) {
   const q = [];
-  const walkers = 4 + Math.floor(n * 1.6);
+  const walkers = 4 + Math.floor(n * 1.5);
   const runners = n >= 2 ? Math.floor(n * 0.7) : 0;
   const brutes = n >= 4 ? Math.floor((n - 3) * 0.55) : 0;
+  const crawlers = n >= 2 ? Math.floor(n * 0.45) : 0;
+  const exploders = n >= 3 ? Math.floor((n - 2) * 0.4) : 0;
+  const armored = n >= 4 ? Math.floor((n - 3) * 0.4) : 0;
+  const jumpers = n >= 5 ? Math.floor((n - 4) * 0.35) : 0;
+  const spitters = n >= 6 ? Math.floor((n - 5) * 0.35) : 0;
+  const screamers = n >= 7 ? Math.floor((n - 6) * 0.3) : 0;
+  const ghosts = n >= 8 ? Math.floor((n - 7) * 0.35) : 0;
   const bosses = n % 5 === 0 ? Math.floor(n / 5) : 0;
   for (let i = 0; i < walkers; i++) q.push('walker');
   for (let i = 0; i < runners; i++) q.push('runner');
   for (let i = 0; i < brutes; i++) q.push('brute');
+  for (let i = 0; i < crawlers; i++) q.push('crawler');
+  for (let i = 0; i < exploders; i++) q.push('exploder');
+  for (let i = 0; i < armored; i++) q.push('armored');
+  for (let i = 0; i < jumpers; i++) q.push('jumper');
+  for (let i = 0; i < spitters; i++) q.push('spitter');
+  for (let i = 0; i < screamers; i++) q.push('screamer');
+  for (let i = 0; i < ghosts; i++) q.push('ghost');
   for (let i = 0; i < bosses; i++) q.push('boss');
+  // keep late waves from dragging: trim plain walkers once the queue gets long
+  while (q.length > 46) {
+    const wi = q.indexOf('walker');
+    if (wi < 0) break;
+    q.splice(wi, 1);
+  }
   // shuffle
   for (let i = q.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = q[i]; q[i] = q[j]; q[j] = t; }
   return q;
@@ -1704,6 +1793,105 @@ function updateStatus(dt) {
   }
 }
 
+const _losFrom = new THREE.Vector3();
+const _losDir = new THREE.Vector3();
+function hasLineOfSight(from, to) {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const d = Math.hypot(dx, dz) || 0.001;
+  _losFrom.set(from.x, 1.2, from.z);
+  _losDir.set(dx / d, 0, dz / d);
+  return wallDistance(_losFrom, _losDir) > d - 0.5;
+}
+
+// --- health bars above damaged zombies ---
+const healthBars = [];
+const HB_GEO = new THREE.PlaneGeometry(1, 1);
+function ensureBar(z) {
+  if (z.bar) return z.bar;
+  const grp = new THREE.Group();
+  const bg = new THREE.Mesh(HB_GEO, new THREE.MeshBasicMaterial({ color: 0x05070a, transparent: true, opacity: 0.66, depthWrite: false }));
+  bg.scale.set(1.04, 0.14, 1);
+  const fill = new THREE.Mesh(HB_GEO, new THREE.MeshBasicMaterial({ color: 0x5ee06a, transparent: true, depthWrite: false }));
+  fill.scale.set(1, 0.09, 1);
+  fill.position.z = 0.01;
+  grp.add(bg, fill);
+  grp.renderOrder = 900;
+  grp.visible = false;
+  scene.add(grp);
+  z.bar = grp;
+  z.barFill = fill;
+  healthBars.push(z);
+  return grp;
+}
+function removeBar(z) {
+  if (!z.bar) return;
+  scene.remove(z.bar);
+  z.bar = null;
+}
+function updateHealthBars() {
+  for (let i = healthBars.length - 1; i >= 0; i--) {
+    const z = healthBars[i];
+    if (!z.bar) { healthBars.splice(i, 1); continue; }
+    if (!z.alive || z.dead) { z.bar.visible = false; continue; }
+    const pct = clamp(z.hp / z.maxHp, 0, 1);
+    const show = pct < 0.999 || z.type === 'boss';
+    z.bar.visible = show;
+    if (!show) continue;
+    const gp = z.group.position;
+    const h = (z.type === 'boss' ? 2.9 : 2.35) * z.scale;
+    z.bar.position.set(gp.x, gp.y + h, gp.z);
+    z.bar.quaternion.copy(camera.quaternion);
+    const w = (z.type === 'boss' ? 1.7 : 1.0) * z.scale;
+    z.bar.scale.set(w, w * 0.9, 1);
+    z.barFill.scale.set(Math.max(0.001, pct), 0.09, 1);
+    z.barFill.position.x = -(1 - pct) * 0.5;
+    z.barFill.material.color.setHex(pct > 0.55 ? 0x5ee06a : pct > 0.25 ? 0xe8c33a : 0xd63b3b);
+  }
+}
+
+// --- acid shots from the ranged zombie ---
+const acids = [];
+const ACID_GEO = new THREE.SphereGeometry(0.16, 8, 6);
+const ACID_MAT = new THREE.MeshBasicMaterial({ color: 0x9dff6a });
+function spawnAcid(from, to) {
+  const mesh = new THREE.Mesh(ACID_GEO, ACID_MAT);
+  mesh.position.set(from.x, 1.35, from.z);
+  scene.add(mesh);
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const d = Math.hypot(dx, dz) || 0.001;
+  acids.push({ mesh: mesh, vx: (dx / d) * 11, vz: (dz / d) * 11, vy: 2.2, life: 3.2 });
+  Sfx.spit();
+}
+function updateAcids(dt) {
+  for (let i = acids.length - 1; i >= 0; i--) {
+    const a = acids[i];
+    a.life -= dt;
+    a.vy -= 7 * dt;
+    a.mesh.position.x += a.vx * dt;
+    a.mesh.position.z += a.vz * dt;
+    a.mesh.position.y += a.vy * dt;
+    const mp = a.mesh.position;
+    let gone = a.life <= 0 || mp.y < 0.05 || pointBlocked(mp);
+    if (!gone && player.alive) {
+      const d = Math.hypot(mp.x - player.pos.x, mp.z - player.pos.z);
+      if (d < 0.75) {
+        takeDamage(9, mp);
+        gone = true;
+      }
+    }
+    if (gone) {
+      particles.burst(new THREE.Vector3(mp.x, Math.max(0.2, mp.y), mp.z), 9,
+        { color: { r: 0.55, g: 0.95, b: 0.35 }, speed: 2.4, size: 0.1, life: 0.5, up: 1.2, gravity: 8 });
+      scene.remove(a.mesh);
+      acids.splice(i, 1);
+    }
+  }
+}
+function clearAcids() {
+  for (let i = 0; i < acids.length; i++) scene.remove(acids[i].mesh);
+  acids.length = 0;
+}
+
 function updateZombies(dt) {
   const p = player;
   for (let i = zombies.length - 1; i >= 0; i--) {
@@ -1715,7 +1903,7 @@ function updateZombies(dt) {
       const t = Math.min(1, z.deathT / 0.55);
       g.rotation.x = lerp(0, -Math.PI / 2.1, t * t);
       if (z.deathT > 1.6) g.position.y -= dt * 0.7;
-      if (z.deathT > 3.2) { scene.remove(g); zombies.splice(i, 1); }
+      if (z.deathT > 3.2) { removeBar(z); scene.remove(g); zombies.splice(i, 1); }
       continue;
     }
 
@@ -1739,6 +1927,7 @@ function updateZombies(dt) {
     const dz = p.pos.z - g.position.z;
     const dist = Math.hypot(dx, dz) || 0.001;
     const stopDist = 0.75 + z.radius;
+    const T2 = ZTYPES[z.type] || ZTYPES.walker;
 
     // if a zombie cannot make progress for a few seconds, let it "find another way in"
     if (z.lastPos === undefined) { z.lastPos = { x: g.position.x, z: g.position.z }; z.stuckT = 0; z.stuckCount = 0; }
@@ -1756,12 +1945,92 @@ function updateZombies(dt) {
       }
     }
 
+    // ---- line of sight: zombies that lose you head for where they last saw you, then wander ----
+    z.losT -= dt;
+    if (z.losT <= 0) {
+      z.losT = 0.3 + Math.random() * 0.3;
+      z.sees = dist < 24 ? hasLineOfSight(g.position, p.pos) : true;
+      if (z.sees) { z.lastSeen = { x: p.pos.x, z: p.pos.z }; z.lostT = 0; }
+    }
+    if (!z.sees) z.lostT += dt;
+    const lost = !z.sees && z.lostT > 3.2;
+
+    // ---- per-type abilities ----
+    if (T2.ranged && p.alive && z.spitCd !== undefined) {
+      z.spitCd -= dt;
+      if (z.spitCd <= 0 && dist < 16 && z.sees) {
+        z.spitCd = 2.4 + Math.random() * 1.4;
+        spawnAcid(g.position, p.pos);
+        z.attackCd = 0.8;
+      }
+    }
+    if (T2.scream && z.screamCd !== undefined && p.alive) {
+      z.screamCd -= dt;
+      if (z.screamCd <= 0 && dist < 15 && z.sees) {
+        z.screamCd = 13 + Math.random() * 4;
+        Sfx.scream();
+        showToast('الصرّاخ صوّت! زومبي زيادة جايين');
+        for (let k = 0; k < 3; k++) {
+          const a = Math.random() * TAU, r = rnd(1.2, 2.4);
+          const np = new THREE.Vector3(g.position.x + Math.cos(a) * r, 0, g.position.z + Math.sin(a) * r);
+          resolveCollisions(np, 0.5);
+          createZombie('runner', np.x, np.z, 1 + (game.wave - 1) * 0.06, 1);
+        }
+        game.shake = Math.min(0.6, game.shake + 0.12);
+      }
+    }
+    if (T2.leap && p.alive && z.leapT <= 0) {
+      if (z.leapCd > 0) z.leapCd -= dt;
+      if (z.leapCd <= 0 && dist > 3.5 && dist < 13 && z.sees) {
+        z.leapCd = 2.6 + Math.random() * 1.6;
+        z.leapDir = { x: dx / dist, z: dz / dist };
+        z.leapTotal = 0.55;
+        z.leapT = 0.55;
+        Sfx.growl();
+      }
+    }
+    if (T2.boom && p.alive && dist < 1.7 && !z.dead) {
+      z.exploded = true;
+      killZombie(z, false);
+      explodeAt(new THREE.Vector3(g.position.x, 0.9, g.position.z), T2.boom.r, T2.boom.d);
+      continue;
+    }
+
     z.attackCd -= dt;
     let lunge = 0;
-    if (dist > stopDist && p.alive) {
-      const sp = z.speed;
-      let mx = (dx / dist) * sp * dt;
-      let mz = (dz / dist) * sp * dt;
+    let mvx = 0, mvz = 0;
+    const spd = z.speed * (z.enraged ? 1.28 : 1);
+    if (p.alive) {
+      if (z.leapT > 0) {
+        z.leapT -= dt;
+        mvx = z.leapDir.x * spd * 3.2;
+        mvz = z.leapDir.z * spd * 3.2;
+        g.position.y = Math.sin(clamp(1 - z.leapT / z.leapTotal, 0, 1) * Math.PI) * 1.1;
+        if (z.leapT <= 0 && dist < 1.8) { takeDamage(z.dmg, g.position); }
+      } else if (T2.ranged) {
+        // spitters keep their distance
+        if (dist < 5.5) { mvx = (-dx / dist) * spd; mvz = (-dz / dist) * spd; }
+        else if (dist > 11) { mvx = (dx / dist) * spd; mvz = (dz / dist) * spd; }
+        else if (!z.sees) { mvx = (dx / dist) * spd * 0.8; mvz = (dz / dist) * spd * 0.8; }
+      } else if (lost) {
+        let tx = p.pos.x, tz = p.pos.z;
+        if (z.lastSeen && Math.hypot(z.lastSeen.x - g.position.x, z.lastSeen.z - g.position.z) > 1.2) {
+          tx = z.lastSeen.x; tz = z.lastSeen.z;
+        } else {
+          z.wanderT = (z.wanderT || 0) - dt;
+          if (z.wanderT <= 0) { z.wanderT = 1.8 + Math.random() * 2.2; z.wanderA = Math.random() * TAU; }
+          tx = g.position.x + Math.cos(z.wanderA) * 5;
+          tz = g.position.z + Math.sin(z.wanderA) * 5;
+        }
+        const td = Math.hypot(tx - g.position.x, tz - g.position.z) || 0.001;
+        mvx = ((tx - g.position.x) / td) * spd * 0.55;
+        mvz = ((tz - g.position.z) / td) * spd * 0.55;
+      } else if (dist > stopDist) {
+        mvx = (dx / dist) * spd;
+        mvz = (dz / dist) * spd;
+      }
+    }
+    if (mvx || mvz) {
       // separation from other zombies
       for (let j = 0; j < zombies.length; j++) {
         if (j === i) continue;
@@ -1773,20 +2042,20 @@ function updateZombies(dt) {
         const minD = z.radius + o.radius;
         if (od > 0.001 && od < minD) {
           const push = (minD - od) / minD;
-          mx += (ox / od) * push * sp * dt * 1.4;
-          mz += (oz / od) * push * sp * dt * 1.4;
+          mvx += (ox / od) * push * spd * 1.4;
+          mvz += (oz / od) * push * spd * 1.4;
         }
       }
-      g.position.x += mx + z.stagger.x * dt;
-      g.position.z += mz + z.stagger.z * dt;
+      g.position.x += (mvx + z.stagger.x) * dt;
+      g.position.z += (mvz + z.stagger.z) * dt;
       z.stagger.multiplyScalar(Math.max(0, 1 - dt * 6));
-      resolveCollisions(g.position, z.radius);
-      z.phase += dt * (2.4 + sp * 0.9);
-    } else if (p.alive) {
+      if (!T2.ghost) resolveCollisions(g.position, z.radius);
+      z.phase += dt * (2.4 + spd * 0.9);
+    } else if (p.alive && dist <= stopDist && !T2.ranged && !T2.boom) {
       if (z.attackCd <= 0) {
-        z.attackCd = 1.15;
+        z.attackCd = z.enraged ? 0.85 : 1.15;
         lunge = 1;
-        takeDamage(z.dmg, g.position);
+        takeDamage(z.dmg * (z.enraged ? 1.25 : 1), g.position);
         if (Math.random() < 0.45) Sfx.growl();
       }
       z.phase += dt * 1.2;
@@ -1803,7 +2072,16 @@ function updateZombies(dt) {
     z.parts.armR.rotation.x = -1.5 - s * 0.16 - lungeK * 0.5;
     z.parts.head.rotation.z = Math.sin(z.phase * 0.7) * 0.12;
     z.parts.torso.rotation.x = 0.12 + Math.sin(z.phase * 0.5) * 0.05;
-    g.position.y = Math.abs(Math.sin(z.phase)) * 0.035;
+    if (T2.ghost) {
+      const op = 0.3 + 0.16 * (0.5 + 0.5 * Math.sin(game.time * 2.4 + z.phase));
+      for (let k = 0; k < z.mats.length; k++) z.mats[k].opacity = op;
+    }
+    if (T2.boom) {
+      const pulse = 0.5 + 0.5 * Math.sin(game.time * 6 + z.phase);
+      if (z.mats[1]) z.mats[1].emissive.setRGB(pulse * 0.35, pulse * 0.9, pulse * 0.2);
+    }
+    if (!(z.leapT > 0)) g.position.y = Math.abs(Math.sin(z.phase)) * 0.035;
+    if (z.hp < z.maxHp || z.type === 'boss') ensureBar(z);
   }
 }
 
@@ -1911,8 +2189,9 @@ function drawMinimap() {
   for (let i = 0; i < zombies.length; i++) {
     const z = zombies[i];
     if (!z.alive) continue;
-    g.fillStyle = z.type === 'boss' ? '#ff4de0' : z.type === 'brute' ? '#ff8a4d' : '#ff4d4d';
-    const r = z.type === 'boss' ? 5 : z.type === 'brute' ? 4 : 3;
+    const TZ = ZTYPES[z.type] || ZTYPES.walker;
+    g.fillStyle = TZ.col || '#ff4d4d';
+    const r = z.type === 'boss' ? 5 : (z.type === 'brute' || z.type === 'armored') ? 4 : 3;
     g.beginPath();
     g.arc(half + z.group.position.x * scale, half + z.group.position.z * scale, r, 0, TAU);
     g.fill();
@@ -2546,6 +2825,11 @@ function explodeAt(pos, radius, dmg) {
     damageZombie(z, dmg * fall, false, { x: gp.x, y: gp.y + 1.1, z: gp.z });
     z.burn = Math.max(z.burn || 0, 1.2);
   }
+  // the blast hurts the player as well, softer than the zombies
+  if (player.alive && game.state === 'playing') {
+    const dp = Math.hypot(player.pos.x - pos.x, player.pos.z - pos.z);
+    if (dp < radius) takeDamage(dmg * (1 - 0.5 * (dp / radius)) * 0.6, pos);
+  }
   // chain-detonate nearby barrels
   barrels.forEach((b) => {
     if (!b.alive) return;
@@ -2676,6 +2960,17 @@ function tryFire() {
   }
 }
 
+function updateBossBar() {
+  let boss = null;
+  for (let i = 0; i < zombies.length; i++) { if (zombies[i].alive && zombies[i].type === 'boss') { boss = zombies[i]; break; } }
+  const wrap = $('bossWrap');
+  if (!wrap) return;
+  if (!boss) { wrap.classList.add('hidden'); return; }
+  wrap.classList.remove('hidden');
+  $('bossFill').style.width = (clamp(boss.hp / boss.maxHp, 0, 1) * 100).toFixed(1) + '%';
+  $('bossName').textContent = 'الزعيم' + (boss.stage === 2 ? ' — غضب كامل' : boss.stage === 1 ? ' — غاضب' : '');
+}
+
 function clearWorldEntities() {
   for (let i = zombies.length - 1; i >= 0; i--) scene.remove(zombies[i].group);
   zombies.length = 0;
@@ -2715,7 +3010,10 @@ function resetGame() {
   game.shots = 0; game.hits = 0; game.weaponKills = [0, 0, 0]; game.streakBest = 0; game.killStreak = 0;
   game.credits = 0; UP_COUNTS = {}; hideUpgrades();
   game.startT = game.time;
-  clearDamageNumbers(); clearHitArcs();
+  clearDamageNumbers();
+  clearAcids();
+  for (let i = 0; i < healthBars.length; i++) removeBar(healthBars[i]);
+  healthBars.length = 0; clearHitArcs();
   const bm = $('bigMap'); if (bm) bm.classList.remove('show');
   const ss = $('settingsScreen'); if (ss) ss.classList.add('hidden');
   game.spawnQueue = []; game.spawnTimer = 0; game.waveGap = 0;
@@ -2860,7 +3158,10 @@ function tick() {
     updatePlayer(dt);
     updateStatus(dt);
     updateGrenades(dt);
+    updateAcids(dt);
     updateZombies(dt);
+    updateHealthBars();
+  updateBossBar();
     updateWaves(dt);
     updatePickups(dt);
     tryFire();
@@ -3023,7 +3324,7 @@ function init() {
   renderAch();
   applyCharacter();
 
-  window.__version = 'v16-phase3';
+  window.__version = 'v17-zombietypes';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -3038,6 +3339,9 @@ function init() {
     switch: switchWeapon, unlockAll: () => { player.unlocked = WEAPONS.map(() => true); },
     nade: throwGrenade, nades: () => grenades.length,
     jump: doJump, dash: doDash, pl: () => player,
+    zt: (t, x, z) => createZombie(t, x, z, 1, 1), zlist: () => zombies, acids: () => acids.length, bars: () => healthBars.length,
+    dmgZ: damageZombie, los: (a, b) => hasLineOfSight(a, b), queue: (n) => buildWaveQueue(n),
+    step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateZombies(dt); updateAcids(dt); updateHealthBars(); updateBossBar(); } },
     up: () => { showUpgrades(); return upChoices.map((u) => u.id); }, buy: (id) => { const u = UPGRADES.filter((q) => q.id === id)[0]; if (u) buyUpgrade(u); },
     fov: () => Math.round(camera.fov), wpn: () => curWeapon().id, punch: punch,
     dmgCount: () => dmgNums.length, arcs: () => hitArcs.length, ach: () => ACH_ON,
