@@ -22,14 +22,14 @@ function fmt(n) { return String(Math.round(n)); }
 
 /* ---------------- audio (all synthesized) ---------------- */
 const Sfx = (function () {
-  let ctx = null, master = null, noiseBuf = null;
+  let ctx = null, master = null, noiseBuf = null, vol = 0.55;
   function ensure() {
     if (ctx) return true;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     try { ctx = new AC(); } catch (e) { return false; }
     master = ctx.createGain();
-    master.gain.value = 0.55;
+    master.gain.value = vol * 0.9;
     master.connect(ctx.destination);
     const len = Math.floor(ctx.sampleRate * 1.5);
     noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -68,6 +68,7 @@ const Sfx = (function () {
   }
   const api = {
     unlock: unlock,
+    setVolume(v) { vol = clamp(v, 0, 1); if (master) master.gain.value = vol * 0.9; },
     shoot(kind) {
       if (!ctx) return;
       if (kind === 'shotgun') {
@@ -805,6 +806,7 @@ const particles = (function () {
   }
   function burst(p, n, opts) {
     const o = opts || {};
+    n = Math.max(1, Math.round(n * FX_MUL));
     for (let k = 0; k < n; k++) {
       const sp = o.speed || 3;
       spawn(p.x, p.y, p.z,
@@ -915,7 +917,8 @@ const game = {
   state: 'menu', time: 0, score: 0, kills: 0, wave: 0,
   spawnQueue: [], spawnTimer: 0, waveGap: 0, waveActive: false,
   lastShot: 0, reloading: 0, reloadTotal: 0, shake: 0, hitmark: 0,
-  best: 0, killStreak: 0, hudDirty: true, lowHpWarned: false
+  best: 0, killStreak: 0, hudDirty: true, lowHpWarned: false,
+  shots: 0, hits: 0, weaponKills: [0, 0, 0], streakBest: 0, startT: 0
 };
 
 function curWeapon() { return WEAPONS[player.weapon]; }
@@ -986,6 +989,7 @@ function shoot() {
   if (game.reloading > 0) return;
   if (w.mag <= 0) { Sfx.empty(); startReload(); return; }
   w.mag--;
+  game.shots++;
   game.lastShot = game.time;
   player.recoilT = 0.09;
   Sfx.shoot(w.sfx);
@@ -1046,7 +1050,7 @@ function shoot() {
       particles.burst(_hitPoint, 4, { color: DUST, speed: 1.6, size: 0.08, life: 0.4, up: 0.7, gravity: 6 });
     }
   }
-  if (anyHit) { game.hitmark = 0.16; if (anyHead) Sfx.headshot(); else Sfx.hit(); }
+  if (anyHit) { game.hits++; game.hitmark = 0.16; if (anyHead) Sfx.headshot(); else Sfx.hit(); }
   game.hudDirty = true;
 }
 
@@ -1083,6 +1087,7 @@ function damageZombie(z, dmg, headshot, point) {
   z.hp -= dmg;
   z.hitFlash = 1;
   const p = point || z.group.position;
+  popDamage(p, dmg, headshot);
   particles.burst(new THREE.Vector3(p.x, p.y, p.z), headshot ? 12 : 7,
     { color: BLOOD, speed: headshot ? 3.4 : 2.4, size: 0.11, life: 0.6, up: 1.2, gravity: 11 });
   if (z.hp <= 0) killZombie(z, headshot);
@@ -1093,6 +1098,13 @@ function killZombie(z, headshot) {
   z.alive = false; z.dead = true; z.deathT = 0;
   game.kills++;
   game.killStreak++;
+  if (game.killStreak > game.streakBest) game.streakBest = game.killStreak;
+  game.weaponKills[player.weapon] = (game.weaponKills[player.weapon] || 0) + 1;
+  STORE.kills++;
+  if (headshot) STORE.headshots++;
+  if (z.type === 'boss') STORE.bosses++;
+  if (game.kills % 5 === 0) saveStore();
+  checkAch();
   game.score += z.score + (headshot ? 5 : 0);
   const gp = z.group.position;
   particles.burst(new THREE.Vector3(gp.x, gp.y + 1.1 * z.scale, gp.z), 18,
@@ -1116,6 +1128,7 @@ function takeDamage(amount, fromPos) {
   player.hp -= amount;
   game.shake = Math.min(0.8, game.shake + 0.16 + amount * 0.006);
   Sfx.hurt();
+  showHitDir(fromPos);
   const df = $('damageFlash');
   df.style.opacity = String(clamp(0.35 + amount / 40, 0.35, 0.95));
   setTimeout(() => { df.style.opacity = '0'; }, 130);
@@ -1240,6 +1253,7 @@ function updateWaves(dt) {
     } else if (aliveZombies() === 0) {
       // wave cleared
       game.waveActive = false;
+      STORE.waves++; saveStore(); checkAch();
       game.waveGap = 5.5;
       game.score += 60 * game.wave;
       showBanner('خلصت الموجة ' + game.wave, '+' + (60 * game.wave) + ' نقطة');
@@ -1511,6 +1525,7 @@ function cacheHud() {
   hud.res = $('ammoRes'); hud.wname = $('weaponName');
   hud.hitmark = $('hitmark'); hud.banner = $('banner'); hud.lowhp = $('lowHp'); hud.cross = $('crosshair');
   hud.mini = $('minimap');
+  hud.dmgLayer = $('dmgLayer'); hud.hitDir = $('hitDir'); hud.toast = $('toast');
   hud.mctx = hud.mini.getContext('2d');
   hud.last = {};
   // pre-render the static map (buildings) once
@@ -1649,6 +1664,7 @@ function addLookTouch(dx, dy) {
 
 function setSens(v) {
   sensMul = clamp(v, 0.4, 2);
+  CFG.sens = sensMul;
   try { localStorage.setItem('zombie3d_sens', String(sensMul)); } catch (e) { }
   const pct = Math.round(sensMul * 100) + '%';
   document.querySelectorAll('.sensRange').forEach((r) => { r.value = String(Math.round(sensMul * 100)); });
@@ -1672,6 +1688,7 @@ function setupInput() {
     if (e.code === 'Digit3') switchWeapon(2);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.sprint = true;
     if (e.code === 'KeyV') setCamMode(camMode === 'fp' ? 'tp' : 'fp');
+    if (e.code === 'KeyM') toggleBigMap();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => {
@@ -1793,7 +1810,7 @@ function setupInput() {
   [fireBtn, reloadBtn, swapBtn].forEach((b) => { b.style.pointerEvents = 'auto'; });
   const camBtn = $('btnCam');
   if (camBtn) camBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); setCamMode(camMode === 'fp' ? 'tp' : 'fp'); });
-  document.querySelectorAll('.segbtn').forEach((b) => {
+  document.querySelectorAll('.segbtn[data-cam]').forEach((b) => {
     b.addEventListener('click', () => setCamMode(b.dataset.cam));
   });
   const pauseBtn = $('btnPause');
@@ -1814,7 +1831,7 @@ function readKeyboard() {
 function setCamMode(m) {
   camMode = (m === 'tp') ? 'tp' : 'fp';
   try { localStorage.setItem('zombie3d_cam', camMode); } catch (e) { }
-  document.querySelectorAll('.segbtn').forEach((b) => {
+  document.querySelectorAll('.segbtn[data-cam]').forEach((b) => {
     if (b.dataset && b.dataset.cam) b.classList.toggle('on', b.dataset.cam === camMode);
   });
   applyCamVisibility();
@@ -1858,6 +1875,302 @@ function aimAssist(dt) {
   }
 }
 
+
+/* ============================================================
+   v12: SETTINGS, STATS, ACHIEVEMENTS, DAMAGE NUMBERS, BIG MAP
+   ============================================================ */
+const CFG = { sens: 1, vol: 0.55, quality: 'high', dmgNums: true, btnSize: 'normal', hand: 'right' };
+function loadCfg() {
+  try {
+    const raw = localStorage.getItem('zombie3d_cfg');
+    if (raw) {
+      const o = JSON.parse(raw) || {};
+      Object.keys(CFG).forEach((k) => { if (o[k] !== undefined) CFG[k] = o[k]; });
+    }
+  } catch (e) { }
+}
+function saveCfg() { try { localStorage.setItem('zombie3d_cfg', JSON.stringify(CFG)); } catch (e) { } }
+
+const STORE = { kills: 0, headshots: 0, bosses: 0, waves: 0, games: 0, bestScore: 0, bestWave: 0 };
+function loadStore() {
+  try {
+    const raw = localStorage.getItem('zombie3d_stats');
+    if (raw) {
+      const o = JSON.parse(raw) || {};
+      Object.keys(STORE).forEach((k) => { if (typeof o[k] === 'number') STORE[k] = o[k]; });
+    }
+  } catch (e) { }
+}
+function saveStore() { try { localStorage.setItem('zombie3d_stats', JSON.stringify(STORE)); } catch (e) { } }
+
+const BEST_W = { pistol: 0, smg: 0, shotgun: 0 };
+function loadBestW() {
+  try {
+    const o = JSON.parse(localStorage.getItem('zombie3d_bestw') || '{}') || {};
+    Object.keys(BEST_W).forEach((k) => { if (typeof o[k] === 'number') BEST_W[k] = o[k]; });
+  } catch (e) { }
+}
+function saveBestW() { try { localStorage.setItem('zombie3d_bestw', JSON.stringify(BEST_W)); } catch (e) { } }
+
+const TOPN = 5;
+let TOP = [];
+function loadTop() {
+  try {
+    const a = JSON.parse(localStorage.getItem('zombie3d_top') || '[]');
+    if (Array.isArray(a)) TOP = a.filter((r) => r && typeof r.score === 'number').slice(0, TOPN);
+  } catch (e) { TOP = []; }
+}
+function saveTop() { try { localStorage.setItem('zombie3d_top', JSON.stringify(TOP.slice(0, TOPN))); } catch (e) { } }
+
+let FX_MUL = 1;
+function applyCfg() {
+  Sfx.setVolume(CFG.vol);
+  setSens(CFG.sens);
+  FX_MUL = CFG.quality === 'low' ? 0.45 : 1;
+  document.body.classList.toggle('btn-big', CFG.btnSize === 'big');
+  document.body.classList.toggle('hand-left', CFG.hand === 'left');
+  if (renderer) {
+    renderer.setPixelRatio(CFG.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, MAX_DPR));
+    onResize();
+  }
+  syncCfgUI();
+}
+function syncCfgUI() {
+  const sp = Math.round(CFG.sens * 100), vp = Math.round(CFG.vol * 100);
+  document.querySelectorAll('.sensRange').forEach((r) => { r.value = String(sp); });
+  document.querySelectorAll('.sensVal').forEach((e) => { e.textContent = sp + '%'; });
+  document.querySelectorAll('.volRange').forEach((r) => { r.value = String(vp); });
+  document.querySelectorAll('.volVal').forEach((e) => { e.textContent = vp + '%'; });
+  const mark = (sel, val, key) => document.querySelectorAll(sel).forEach((b) => b.classList.toggle('on', b.dataset[key] === val));
+  mark('.segbtn[data-q]', CFG.quality, 'q');
+  mark('.segbtn[data-dn]', CFG.dmgNums ? 'on' : 'off', 'dn');
+  mark('.segbtn[data-bs]', CFG.btnSize, 'bs');
+  mark('.segbtn[data-hd]', CFG.hand, 'hd');
+}
+function setQuality(q) {
+  CFG.quality = (q === 'low') ? 'low' : 'high';
+  applyCfg(); saveCfg();
+}
+
+/* ---------------- damage numbers ---------------- */
+const dmgNums = [];
+const _dv = new THREE.Vector3();
+function popDamage(pos, value, crit) {
+  if (!CFG.dmgNums || !hud.dmgLayer) return;
+  if (dmgNums.length > 24) { const old = dmgNums.shift(); if (old.el.parentNode) old.el.parentNode.removeChild(old.el); }
+  const el = document.createElement('div');
+  el.className = 'dmgnum' + (crit ? ' crit' : '');
+  el.textContent = String(Math.max(1, Math.round(value)));
+  hud.dmgLayer.appendChild(el);
+  dmgNums.push({ el: el, pos: new THREE.Vector3(pos.x, pos.y + 0.3, pos.z), t: 0, dx: rnd(-0.3, 0.3) });
+}
+function updateDamageNumbers(dt) {
+  for (let i = dmgNums.length - 1; i >= 0; i--) {
+    const d = dmgNums[i];
+    d.t += dt;
+    if (d.t > 0.85) { if (d.el.parentNode) d.el.parentNode.removeChild(d.el); dmgNums.splice(i, 1); continue; }
+    _dv.copy(d.pos); _dv.y += d.t * 1.3; _dv.x += d.dx * d.t;
+    _dv.project(camera);
+    if (_dv.z > 1) { d.el.style.opacity = '0'; continue; }
+    const x = (_dv.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-_dv.y * 0.5 + 0.5) * window.innerHeight;
+    const sc = 1 + d.t * 0.22;
+    d.el.style.transform = 'translate(-50%,-50%) translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + sc.toFixed(2) + ')';
+    d.el.style.opacity = String(Math.max(0, 1 - Math.pow(d.t / 0.85, 2)));
+  }
+}
+function clearDamageNumbers() {
+  for (let i = 0; i < dmgNums.length; i++) if (dmgNums[i].el.parentNode) dmgNums[i].el.parentNode.removeChild(dmgNums[i].el);
+  dmgNums.length = 0;
+}
+
+/* ---------------- hit direction ---------------- */
+const hitArcs = [];
+function showHitDir(fromPos) {
+  if (!hud.hitDir || !fromPos) return;
+  const dx = fromPos.x - player.pos.x, dz = fromPos.z - player.pos.z;
+  if (!dx && !dz) return;
+  let ang = Math.atan2(dx, dz) - camYaw;
+  while (ang > Math.PI) ang -= TAU;
+  while (ang < -Math.PI) ang += TAU;
+  const el = document.createElement('div');
+  el.className = 'hitarc';
+  el.appendChild(document.createElement('i'));
+  el.style.transform = 'rotate(' + (-ang * 180 / Math.PI).toFixed(1) + 'deg)';
+  hud.hitDir.appendChild(el);
+  hitArcs.push({ el: el, t: 0 });
+  requestAnimationFrame(() => { el.style.opacity = '1'; });
+}
+function updateHitArcs(dt) {
+  for (let i = hitArcs.length - 1; i >= 0; i--) {
+    const a = hitArcs[i];
+    a.t += dt;
+    if (a.t > 0.75) a.el.style.opacity = '0';
+    if (a.t > 1.1) { if (a.el.parentNode) a.el.parentNode.removeChild(a.el); hitArcs.splice(i, 1); }
+  }
+}
+function clearHitArcs() {
+  for (let i = 0; i < hitArcs.length; i++) if (hitArcs[i].el.parentNode) hitArcs[i].el.parentNode.removeChild(hitArcs[i].el);
+  hitArcs.length = 0;
+}
+
+/* ---------------- toast ---------------- */
+let toastT = 0;
+function showToast(msg) {
+  if (!hud.toast) return;
+  hud.toast.textContent = msg;
+  hud.toast.classList.add('show');
+  toastT = 2.8;
+}
+
+/* ---------------- achievements ---------------- */
+const ACHS = [
+  { id: 'wave1', ic: '🌊', nm: 'أول موجة', ds: 'خلصت الموجة الأولى', test: () => STORE.waves >= 1 },
+  { id: 'k50', ic: '💀', nm: '50 قتيل في جلسة', ds: 'قتلت 50 زومبي في جلسة واحدة', test: () => game.kills >= 50 },
+  { id: 'k1000', ic: '☠️', nm: 'ألف زومبي', ds: 'قتلت 1000 زومبي على مدار اللعب', test: () => STORE.kills >= 1000 },
+  { id: 'head25', ic: '🎯', nm: 'قناص', ds: '25 هيدشوت', test: () => STORE.headshots >= 25 },
+  { id: 'boss1', ic: '👑', nm: 'قاتل الزعماء', ds: 'قتلت بوس', test: () => STORE.bosses >= 1 },
+  { id: 'wave5', ic: '🔥', nm: 'الموجة الخامسة', ds: 'وصلت للموجة 5', test: () => game.wave >= 5 },
+  { id: 'wave10', ic: '🏆', nm: 'الموجة العاشرة', ds: 'وصلت للموجة 10', test: () => game.wave >= 10 },
+  { id: 'score5k', ic: '⭐', nm: '5000 نقطة', ds: 'جمعت 5000 نقطة في جلسة', test: () => game.score >= 5000 },
+  { id: 'streak20', ic: '⚡', nm: '20 على التوالي', ds: '20 قتلة ورا بعض', test: () => game.streakBest >= 20 },
+  { id: 'games10', ic: '🕹️', nm: 'مدمن اللعبة', ds: 'لعبت 10 جلسات', test: () => STORE.games >= 10 }
+];
+let ACH_ON = {};
+function loadAch() {
+  try { const o = JSON.parse(localStorage.getItem('zombie3d_ach') || '{}'); ACH_ON = (o && typeof o === 'object') ? o : {}; } catch (e) { ACH_ON = {}; }
+}
+function saveAch() { try { localStorage.setItem('zombie3d_ach', JSON.stringify(ACH_ON)); } catch (e) { } }
+function checkAch() {
+  let changed = false;
+  for (let i = 0; i < ACHS.length; i++) {
+    const a = ACHS[i];
+    if (ACH_ON[a.id]) continue;
+    let ok = false;
+    try { ok = !!a.test(); } catch (e) { ok = false; }
+    if (ok) { ACH_ON[a.id] = 1; changed = true; showToast('إنجاز جديد: ' + a.nm); Sfx.pickup(); }
+  }
+  if (changed) { saveAch(); renderAch(); }
+}
+function renderAch() {
+  const box = $('achList');
+  if (!box) return;
+  box.innerHTML = '';
+  for (let i = 0; i < ACHS.length; i++) {
+    const a = ACHS[i];
+    const d = document.createElement('div');
+    d.className = 'ach' + (ACH_ON[a.id] ? ' on' : '');
+    const ic = document.createElement('span'); ic.className = 'mk'; ic.textContent = ACH_ON[a.id] ? '✓' : '○';
+    const tx = document.createElement('span');
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = a.nm;
+    const br = document.createElement('br');
+    const ds = document.createElement('span'); ds.className = 'ds'; ds.textContent = a.ds;
+    tx.appendChild(nm); tx.appendChild(br); tx.appendChild(ds);
+    d.appendChild(ic); d.appendChild(tx);
+    box.appendChild(d);
+  }
+}
+
+/* ---------------- big map ---------------- */
+let bigMapT = 0, bigMapTick = 0;
+function drawBigMap() {
+  const c = $('bigMapCanvas');
+  if (!c || !hud.mapBase) return;
+  const g = c.getContext('2d'), S = c.width, half = S / 2;
+  const scale = (half - 18) / ARENA;
+  g.clearRect(0, 0, S, S);
+  g.save();
+  g.beginPath(); g.arc(half, half, half - 3, 0, TAU); g.clip();
+  g.fillStyle = '#0c1520'; g.fillRect(0, 0, S, S);
+  // floor grid
+  g.strokeStyle = 'rgba(90,130,170,.16)'; g.lineWidth = 1;
+  for (let k = -3; k <= 3; k++) {
+    const o = half + (k * ARENA / 3.2) * scale;
+    g.beginPath(); g.moveTo(o, 10); g.lineTo(o, S - 10); g.stroke();
+    g.beginPath(); g.moveTo(10, o); g.lineTo(S - 10, o); g.stroke();
+  }
+  // buildings
+  g.fillStyle = 'rgba(120,152,186,.85)';
+  for (let i = 0; i < colliders.length; i++) {
+    const b = colliders[i];
+    const w = (b.x2 - b.x1) * scale, hh = (b.z2 - b.z1) * scale;
+    if (w < 1.5 && hh < 1.5) continue;
+    g.fillRect(half + b.x1 * scale, half + b.z1 * scale, w, hh);
+  }
+  // arena edge
+  g.strokeStyle = 'rgba(126,224,255,.45)'; g.lineWidth = 3;
+  g.beginPath(); g.arc(half, half, ARENA * scale, 0, TAU); g.stroke();
+  for (let i = 0; i < pickups.length; i++) {
+    const p = pickups[i];
+    g.fillStyle = p.type === 'ammo' ? '#ffd166' : '#6ee7a0';
+    g.beginPath(); g.arc(half + p.mesh.position.x * scale, half + p.mesh.position.z * scale, 6, 0, TAU); g.fill();
+  }
+  for (let i = 0; i < zombies.length; i++) {
+    const z = zombies[i];
+    if (!z.alive) continue;
+    g.fillStyle = z.type === 'boss' ? '#ff4de0' : z.type === 'brute' ? '#ff8a4d' : '#ff4d4d';
+    const r = z.type === 'boss' ? 9 : z.type === 'brute' ? 7 : 5;
+    g.beginPath(); g.arc(half + z.group.position.x * scale, half + z.group.position.z * scale, r, 0, TAU); g.fill();
+  }
+  const px = half + player.pos.x * scale, pz = half + player.pos.z * scale;
+  g.save(); g.translate(px, pz); g.rotate(-player.yaw + Math.PI);
+  g.fillStyle = '#7ee0ff';
+  g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 11); g.lineTo(0, 6); g.lineTo(-9, 11); g.closePath(); g.fill();
+  g.restore();
+  g.restore();
+}
+function toggleBigMap(force) {
+  const el = $('bigMap');
+  if (!el) return;
+  const open = (force === undefined) ? !el.classList.contains('show') : !!force;
+  el.classList.toggle('show', open);
+  if (open) { drawBigMap(); bigMapT = 9; }
+  else bigMapT = 0;
+}
+function updateBigMap(dt) {
+  if (bigMapT <= 0) return;
+  bigMapT -= dt;
+  if (bigMapT <= 0) { toggleBigMap(false); return; }
+  bigMapTick += dt;
+  if (bigMapTick > 0.12) { bigMapTick = 0; drawBigMap(); }
+}
+
+/* ---------------- settings screen wiring ---------------- */
+function setupSettings() {
+  const scr = $('settingsScreen');
+  if (!scr) return;
+  const open = () => { syncCfgUI(); renderAch(); scr.classList.remove('hidden'); const rh = $('rotateHint'); if (rh) { rh.classList.remove('show'); rotateTimer = 0; } };
+  const close = () => scr.classList.add('hidden');
+  ['btnSettingsStart', 'btnSettingsPause', 'btnSettingsOver'].forEach((id) => {
+    const b = $(id); if (b) b.addEventListener('click', open);
+  });
+  const back = $('btnSettingsBack'); if (back) back.addEventListener('click', close);
+  document.querySelectorAll('.volRange').forEach((r) => {
+    r.addEventListener('input', () => {
+      CFG.vol = clamp(parseInt(r.value, 10) / 100, 0, 1);
+      Sfx.setVolume(CFG.vol); syncCfgUI(); saveCfg();
+    });
+  });
+  document.querySelectorAll('.segbtn[data-q]').forEach((b) => b.addEventListener('click', () => { setQuality(b.dataset.q); syncCfgUI(); }));
+  document.querySelectorAll('.segbtn[data-dn]').forEach((b) => b.addEventListener('click', () => {
+    CFG.dmgNums = (b.dataset.dn === 'on');
+    if (!CFG.dmgNums) clearDamageNumbers();
+    saveCfg(); syncCfgUI();
+  }));
+  document.querySelectorAll('.segbtn[data-bs]').forEach((b) => b.addEventListener('click', () => {
+    CFG.btnSize = (b.dataset.bs === 'big') ? 'big' : 'normal';
+    applyCfg(); saveCfg();
+  }));
+  document.querySelectorAll('.segbtn[data-hd]').forEach((b) => b.addEventListener('click', () => {
+    CFG.hand = (b.dataset.hd === 'left') ? 'left' : 'right';
+    applyCfg(); saveCfg();
+  }));
+  const mapBtn = $('btnMap');
+  if (mapBtn) mapBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); toggleBigMap(); });
+  const bm = $('bigMap');
+  if (bm) bm.addEventListener('pointerdown', () => toggleBigMap(false));
+}
+
 /* ============================================================
    GAME FLOW
    ============================================================ */
@@ -1899,6 +2212,11 @@ function resetGame() {
   WEAPONS[1].mag = WEAPONS[1].magSize; WEAPONS[1].reserve = 90;
   WEAPONS[2].mag = WEAPONS[2].magSize; WEAPONS[2].reserve = 24;
   game.score = 0; game.kills = 0; game.wave = 0; game.waveActive = false;
+  game.shots = 0; game.hits = 0; game.weaponKills = [0, 0, 0]; game.streakBest = 0; game.killStreak = 0;
+  game.startT = game.time;
+  clearDamageNumbers(); clearHitArcs();
+  const bm = $('bigMap'); if (bm) bm.classList.remove('show');
+  const ss = $('settingsScreen'); if (ss) ss.classList.add('hidden');
   game.spawnQueue = []; game.spawnTimer = 0; game.waveGap = 0;
   game.reloading = 0; game.lastShot = 0; game.shake = 0; game.hitmark = 0;
   camYaw = 0; camPitch = -0.05;
@@ -1910,6 +2228,7 @@ function resetGame() {
 function startGame() {
   resetGame();
   Sfx.unlock();
+  Sfx.setVolume(CFG.vol);
   game.state = 'playing';
   $('startScreen').classList.add('hidden');
   $('overScreen').classList.add('hidden');
@@ -1947,10 +2266,49 @@ function gameOver() {
   try { best = parseInt(localStorage.getItem('zombie3d_best') || '0', 10) || 0; } catch (e) { best = 0; }
   const isBest = game.score > best;
   if (isBest) { try { localStorage.setItem('zombie3d_best', String(game.score)); } catch (e) { } }
+  const acc = game.shots > 0 ? Math.round((game.hits / game.shots) * 100) : 0;
+  const dur = Math.max(0, Math.round(game.time - (game.startT || 0)));
+  const mm = Math.floor(dur / 60), sss = dur % 60;
   $('ovWave').textContent = String(game.wave);
   $('ovKills').textContent = String(game.kills);
   $('ovScore').textContent = String(game.score);
-  $('ovBest').textContent = isBest ? 'أعلى نتيجة جديدة! 🎉' : 'أعلى نتيجة: ' + best;
+  $('ovAcc').textContent = acc + '%';
+  $('ovStreak').textContent = String(game.streakBest);
+  $('ovTime').textContent = mm + ':' + (sss < 10 ? '0' : '') + sss;
+  const wl = $('ovWeapons');
+  if (wl) {
+    wl.innerHTML = '';
+    WEAPONS.forEach((w, i) => {
+      const k = game.weaponKills[i] || 0;
+      if (k > (BEST_W[w.id] || 0)) { BEST_W[w.id] = k; saveBestW(); }
+      const d = document.createElement('div');
+      d.className = 'wrow';
+      d.innerHTML = '<span>' + w.name + '</span><span><b>' + k + '</b> قتيل · أحسن جلسة ' + (BEST_W[w.id] || 0) + '</span>';
+      wl.appendChild(d);
+    });
+  }
+  if (game.score > 0) {
+    TOP.push({ score: game.score, wave: game.wave, kills: game.kills });
+    TOP.sort((a, b) => b.score - a.score);
+    TOP = TOP.slice(0, TOPN);
+    saveTop();
+  }
+  const tl = $('ovTop');
+  if (tl) {
+    tl.innerHTML = '';
+    TOP.forEach((r, i) => {
+      const d = document.createElement('div');
+      d.className = 'wrow' + (i === 0 ? ' top' : '');
+      d.innerHTML = '<span>' + (i + 1) + '. الموجة ' + r.wave + ' · ' + r.kills + ' قتيل</span><span><b>' + r.score + '</b></span>';
+      tl.appendChild(d);
+    });
+  }
+  STORE.games++;
+  if (game.score > STORE.bestScore) STORE.bestScore = game.score;
+  if (game.wave > STORE.bestWave) STORE.bestWave = game.wave;
+  saveStore();
+  checkAch();
+  $('ovBest').textContent = isBest ? 'أعلى نتيجة جديدة!' : 'أعلى نتيجة: ' + best;
   setTimeout(() => { $('overScreen').classList.remove('hidden'); }, 900);
 }
 
@@ -1984,7 +2342,7 @@ function tick() {
   // adaptive quality: if the device struggles, drop the render resolution once
   if (game.state === 'playing') {
     qualityChecked += raw;
-    if (qualityChecked > 4 && qualityLevel > 0.7) {
+    if (CFG.quality === 'high' && qualityChecked > 4 && qualityLevel > 0.7) {
       if (fps > 0 && fps < 34) {
         qualityLevel = 0.7;
         renderer.setPixelRatio(1);
@@ -2012,6 +2370,9 @@ function tick() {
     if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) hud.banner.classList.remove('show'); }
     game.hitmark = Math.max(0, game.hitmark - dt);
     updateCrosshair(dt);
+    updateDamageNumbers(dt);
+    updateHitArcs(dt);
+    updateBigMap(dt);
   } else if (game.state === 'menu') {
     menuT += dt;
     camera.position.set(Math.sin(menuT * 0.09) * 24, 11 + Math.sin(menuT * 0.15) * 2.2, Math.cos(menuT * 0.09) * 24);
@@ -2022,6 +2383,7 @@ function tick() {
   }
 
   if (rotateTimer > 0) { rotateTimer -= dt; if (rotateTimer <= 0) $('rotateHint').classList.remove('show'); }
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) hud.toast.classList.remove('show'); }
 
   particles.update(dt);
   tracers.update(dt);
@@ -2037,7 +2399,7 @@ function tick() {
    ============================================================ */
 function onResize() {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+  renderer.setPixelRatio(CFG.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, MAX_DPR));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -2052,8 +2414,9 @@ function setupScreens() {
   window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing') pauseGame(); });
   document.querySelectorAll('.sensRange').forEach((r) => {
-    r.addEventListener('input', () => setSens(parseInt(r.value, 10) / 100));
+    r.addEventListener('input', () => { setSens(parseInt(r.value, 10) / 100); saveCfg(); });
   });
+  setupSettings();
   let savedSens = 1;
   try { savedSens = parseFloat(localStorage.getItem('zombie3d_sens') || '1') || 1; } catch (e) { savedSens = 1; }
   setSens(savedSens);
@@ -2144,6 +2507,7 @@ function init() {
   buildPlayerMesh();
   scene.add(camera);
   buildViewmodel();
+  loadCfg(); loadStore(); loadBestW(); loadTop(); loadAch();
   cacheHud();
   setupInput();
   setupScreens();
@@ -2152,8 +2516,10 @@ function init() {
   try { savedCam = localStorage.getItem('zombie3d_cam') || 'fp'; } catch (e) { savedCam = 'fp'; }
   setCamMode(savedCam);
   onResize();
+  applyCfg();
+  renderAch();
 
-  window.__version = 'v11-firebutton-aim';
+  window.__version = 'v12-ui-report';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -2164,6 +2530,9 @@ function init() {
     project: (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); return [+v.x.toFixed(3), +v.y.toFixed(3)]; },
     fwd: () => { const v = new THREE.Vector3(); camera.getWorldDirection(v); return [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; },
     setCamMode: setCamMode,
+    over: gameOver, map: toggleBigMap, cfg: CFG,
+    dmgCount: () => dmgNums.length, arcs: () => hitArcs.length, ach: () => ACH_ON,
+    hurt: (n) => takeDamage(n || 10, { x: player.pos.x + 3, z: player.pos.z }),
     viewmodel: () => (viewmodel ? { visible: viewmodel.group.visible, pos: viewmodel.group.position.toArray() } : null),
     probe: () => {
       const o = camera.position.clone();
