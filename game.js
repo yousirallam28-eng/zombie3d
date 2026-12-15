@@ -120,7 +120,9 @@ const Sfx = (function () {
     zap() { if (ctx) { tone('sawtooth', 1400, 220, 0.18, 0.2); noise(0.14, 'highpass', 2600, 1.5, 0.18, 1.4); } },
     slash() { if (ctx) noise(0.12, 'highpass', 1800, 0.9, 0.16, 1.8); },
     armorHit() { if (ctx) noise(0.1, 'bandpass', 2600, 2.5, 0.18, 1.2); },
-    throwNade() { if (ctx) noise(0.14, 'bandpass', 700, 1.2, 0.16, 0.9); }
+    throwNade() { if (ctx) noise(0.14, 'bandpass', 700, 1.2, 0.16, 0.9); },
+    jump() { if (ctx) tone('sine', 320, 520, 0.12, 0.12); },
+    dash() { if (ctx) noise(0.18, 'bandpass', 1200, 1.1, 0.14, 1.5); }
   };
   return api;
 })();
@@ -531,6 +533,7 @@ function limb(w, h, d, material, x, y, z) {
 const player = {
   group: null, pos: new THREE.Vector3(0, 0, 8), yaw: 0, radius: 0.42,
   hp: 100, maxHp: 100, armor: 0, maxArmor: 100, grenades: 3, maxGrenades: 6, alive: true, invuln: 0,
+  stamina: 100, maxStamina: 100, y: 0, vy: 0, grounded: true, dashT: 0, dashCd: 0, dmgMul: 1, reloadMul: 1,
   walkPhase: 0, bob: 0, recoilT: 0,
   weapon: 0, unlocked: [true, false, false, false, false, false, false, false],
   speedWalk: 4.1, speedRun: 6.3
@@ -980,7 +983,7 @@ const game = {
   spawnQueue: [], spawnTimer: 0, waveGap: 0, waveActive: false,
   lastShot: 0, reloading: 0, reloadTotal: 0, shake: 0, hitmark: 0,
   best: 0, killStreak: 0, hudDirty: true, lowHpWarned: false,
-  shots: 0, hits: 0, weaponKills: [0, 0, 0], streakBest: 0, startT: 0
+  shots: 0, hits: 0, weaponKills: [0, 0, 0], streakBest: 0, startT: 0, credits: 0
 };
 
 function curWeapon() { return WEAPONS[player.weapon]; }
@@ -1249,8 +1252,8 @@ function shoot() {
 function startReload() {
   const w = curWeapon();
   if (game.reloading > 0 || w.mag >= w.magSize || w.reserve <= 0) return;
-  game.reloading = w.reloadTime;
-  game.reloadTotal = w.reloadTime;
+  game.reloading = w.reloadTime * (player.reloadMul || 1);
+  game.reloadTotal = game.reloading;
   Sfx.reload();
   game.hudDirty = true;
 }
@@ -1277,6 +1280,7 @@ function switchWeapon(i) {
 let quietDmg = false;
 function damageZombie(z, dmg, headshot, point) {
   if (!z.alive) return;
+  dmg *= (player.dmgMul || 1);
   z.hp -= dmg;
   z.hitFlash = 1;
   const p = point || z.group.position;
@@ -1299,6 +1303,7 @@ function killZombie(z, headshot) {
   if (game.kills % 5 === 0) saveStore();
   checkAch();
   game.score += z.score + (headshot ? 5 : 0);
+  game.credits += 2;
   const gp = z.group.position;
   particles.burst(new THREE.Vector3(gp.x, gp.y + 1.1 * z.scale, gp.z), 18,
     { color: BLOOD, speed: 3.2, size: 0.13, life: 0.9, up: 1.4, gravity: 11 });
@@ -1408,6 +1413,7 @@ function buildWaveQueue(n) {
 }
 
 function startWave(n) {
+  hideUpgrades();
   game.wave = n;
   game.waveActive = true;
   game.spawnQueue = buildWaveQueue(n);
@@ -1463,7 +1469,9 @@ function updateWaves(dt) {
       STORE.waves++; saveStore(); checkAch();
       game.waveGap = 5.5;
       game.score += 60 * game.wave;
+      game.credits += 25;
       player.grenades = Math.min(player.maxGrenades, player.grenades + 1);
+      showUpgrades();
       showBanner('خلصت الموجة ' + game.wave, '+' + (60 * game.wave) + ' نقطة');
       game.hudDirty = true;
     }
@@ -1476,9 +1484,10 @@ function updateWaves(dt) {
 /* ============================================================
    MOVEMENT / COLLISION / CAMERA
    ============================================================ */
-function resolveCollisions(pos, radius) {
+function resolveCollisions(pos, radius, skipBelow) {
   for (let i = 0; i < colliders.length; i++) {
     const b = colliders[i];
+    if (skipBelow && b.h && b.h < skipBelow) continue;
     const cx = clamp(pos.x, b.x1, b.x2);
     const cz = clamp(pos.z, b.z1, b.z2);
     let dx = pos.x - cx, dz = pos.z - cz;
@@ -1514,16 +1523,53 @@ function pointBlocked(p) {
 let camYaw = 0, camPitch = -0.05, camDist = 5.2;
 let camMode = 'fp';   // 'fp' = من عين اللاعب (default) | 'tp' = من ورا الكتف
 
+function doJump() {
+  if (!player.alive || game.state !== 'playing') return;
+  if (!player.grounded) return;
+  player.vy = 5.1;
+  player.grounded = false;
+  Sfx.jump();
+}
+function doDash() {
+  if (!player.alive || game.state !== 'playing') return;
+  if (player.dashCd > 0 || player.stamina < 22) return;
+  const mx = input.move.x, my = input.move.y;
+  const m = Math.hypot(mx, my);
+  player.dashDir = m > 0.15
+    ? { x: (Math.sin(camYaw) * my - Math.cos(camYaw) * mx) / m, z: (Math.cos(camYaw) * my + Math.sin(camYaw) * mx) / m }
+    : { x: Math.sin(camYaw), z: Math.cos(camYaw) };
+  player.dashT = 0.3;
+  player.dashCd = 1.1;
+  player.stamina = Math.max(0, player.stamina - 22);
+  player.invuln = Math.max(player.invuln, 0.34);
+  Sfx.dash();
+}
+
 function updatePlayer(dt) {
   const p = player;
   p.invuln = Math.max(0, p.invuln - dt);
   if (!p.alive) return;
 
+  // vertical (jump)
+  if (!p.grounded) {
+    p.vy -= 15 * dt;
+    p.y += p.vy * dt;
+    if (p.y <= 0) { p.y = 0; p.vy = 0; p.grounded = true; }
+  }
+  if (p.dashCd > 0) p.dashCd -= dt;
+  if (p.dashT > 0) p.dashT -= dt;
+
   let ix = input.move.x, iy = input.move.y;
   const mag = Math.hypot(ix, iy);
   if (mag > 1) { ix /= mag; iy /= mag; }
   const moving = mag > 0.08;
-  const sprinting = input.sprint && moving && iy > 0.2 && !IS_TOUCH;
+  // sprint: Shift on desktop, stick pushed to the rim on touch; costs stamina
+  const wantSprint = moving && (input.sprint || (IS_TOUCH && mag > 0.92));
+  const sprinting = wantSprint && p.stamina > 1 && iy > -0.1;
+  const sPrev = p.stamina;
+  if (sprinting) p.stamina = Math.max(0, p.stamina - 24 * dt);
+  else p.stamina = Math.min(p.maxStamina, p.stamina + 16 * dt);
+  if (Math.abs(p.stamina - sPrev) > 0.4) game.hudDirty = true;
   const speed = sprinting ? p.speedRun : p.speedWalk;
 
   // forward = (sin yaw, cos yaw); screen-right is the opposite of +X at yaw 0, i.e. (-cos yaw, sin yaw).
@@ -1537,10 +1583,15 @@ function updatePlayer(dt) {
   if (vm > 0.0001) { vx = (vx / vm) * speed * Math.min(1, mag); vz = (vz / vm) * speed * Math.min(1, mag); }
   else { vx = 0; vz = 0; }
 
+  if (p.dashT > 0) {
+    const dsp = p.speedRun * 2.5;
+    vx = p.dashDir.x * dsp;
+    vz = p.dashDir.z * dsp;
+  }
   p.pos.x += vx * dt;
   p.pos.z += vz * dt;
-  resolveCollisions(p.pos, p.radius);
-  p.group.position.set(p.pos.x, 0, p.pos.z);
+  resolveCollisions(p.pos, p.radius, p.y > 0.85 ? 1.05 : 0);
+  p.group.position.set(p.pos.x, p.y, p.pos.z);
 
   // facing: aim direction while shooting, movement direction otherwise
   let targetYaw = p.yaw;
@@ -1766,7 +1817,8 @@ function cacheHud() {
   hud.res = $('ammoRes'); hud.wname = $('weaponName');
   hud.hitmark = $('hitmark'); hud.banner = $('banner'); hud.lowhp = $('lowHp'); hud.cross = $('crosshair');
   hud.mini = $('minimap');
-  hud.dmgLayer = $('dmgLayer'); hud.hitDir = $('hitDir'); hud.toast = $('toast'); hud.armor = $('armorTxt'); hud.nade = $('nadeCount');
+  hud.dmgLayer = $('dmgLayer'); hud.hitDir = $('hitDir'); hud.toast = $('toast'); hud.armor = $('armorTxt'); hud.nade = $('nadeCount'); hud.credits = $('creditTxt');
+  hud.stamWrap = $('stamWrap'); hud.stamBar = $('stamBar');
   hud.mctx = hud.mini.getContext('2d');
   hud.last = {};
   // pre-render the static map (buildings) once
@@ -1794,6 +1846,12 @@ function updateHUD() {
     : hpPct > 0.28 ? 'linear-gradient(90deg,#e8b13a,#f2d45c)'
       : 'linear-gradient(90deg,#d63b3b,#ff7a6b)';
   setText(hud.hpTxt, fmt(player.hp));
+  if (hud.stamBar) {
+    const sp = clamp(player.stamina / player.maxStamina, 0, 1);
+    hud.stamBar.style.width = (sp * 100).toFixed(1) + '%';
+    hud.stamBar.style.background = sp > 0.3 ? 'linear-gradient(90deg,#4aa8ff,#7ee0ff)' : 'linear-gradient(90deg,#d63b3b,#ff9b6b)';
+    if (hud.stamWrap) hud.stamWrap.style.opacity = sp < 0.99 ? '1' : '0';
+  }
   if (hud.armor) {
     setText(hud.armor, player.armor > 0 ? 'درع ' + fmt(player.armor) : '');
     hud.armor.style.display = player.armor > 0 ? '' : 'none';
@@ -1809,6 +1867,7 @@ function updateHUD() {
   setText(hud.res, melee ? '' : String(w.reserve));
   setText(hud.wname, w.name + (game.reloading > 0 ? ' (بيتملي)' : ''));
   setText(hud.nade, String(player.grenades));
+  if (hud.credits) setText(hud.credits, String(game.credits));
   hud.hitmark.style.opacity = game.hitmark > 0 ? '1' : '0';
   game.hudDirty = false;
 }
@@ -1890,6 +1949,7 @@ const input = { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, firing: false, fireP
 const SENS_DESKTOP = 0.0023;
 const SENS_TOUCH = 0.0055;
 let sensMul = 1;              // من شريط الحساسية في الإعدادات
+let lastTapT = -9;            // آخر دبل-تاب على منطقة التصويب
 let lastLookTouch = -99;      // آخر لحظة المستخدم حرّك الكاميرا بصباعه
 
 function addLook(dx, dy, sens) {
@@ -1942,6 +2002,8 @@ function setupInput() {
     if (e.code === 'KeyV') setCamMode(camMode === 'fp' ? 'tp' : 'fp');
     if (e.code === 'KeyM') toggleBigMap();
     if (e.code === 'KeyG') throwGrenade();
+    if (e.code === 'Space') { e.preventDefault(); doJump(); }
+    if (e.code === 'KeyQ') doDash();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => {
@@ -2001,6 +2063,7 @@ function setupInput() {
       return;
     }
     if (tgt && tgt.id === 'btnNade') { throwGrenade(); return; }
+    if (tgt && tgt.id === 'btnJump') { doJump(); return; }
     if (tgt && tgt.id === 'btnReload') { startReload(); return; }
     if (tgt && tgt.id === 'btnSwap') {
       for (let k = 1; k <= WEAPONS.length; k++) {
@@ -2020,6 +2083,9 @@ function setupInput() {
       lookId = e.pointerId;
       grab(e.pointerId);
       lookLast = { x: e.clientX, y: e.clientY };
+      // double tap on the aim area rolls
+      if (game.time - (lastTapT || -9) < 0.3) doDash();
+      lastTapT = game.time;
     }
   });
   layer.addEventListener('pointermove', (e) => {
@@ -2133,7 +2199,12 @@ function aimAssist(dt) {
 /* ============================================================
    v12: SETTINGS, STATS, ACHIEVEMENTS, DAMAGE NUMBERS, BIG MAP
    ============================================================ */
-const CFG = { sens: 1, vol: 0.55, quality: 'high', dmgNums: true, btnSize: 'normal', hand: 'right' };
+const CFG = { sens: 1, vol: 0.55, quality: 'high', dmgNums: true, btnSize: 'normal', hand: 'right', character: 'soldier' };
+const CHARS = {
+  soldier: { name: 'جندي', hp: 100, walk: 4.1, run: 6.3, dmg: 1, reload: 1, desc: 'متوازن' },
+  scout: { name: 'سريع', hp: 80, walk: 4.9, run: 7.4, dmg: 0.92, reload: 0.8, desc: 'أسرع وأخف' },
+  tank: { name: 'ثقيل', hp: 135, walk: 3.5, run: 5.4, dmg: 1.15, reload: 1.15, desc: 'صحة وضرر أعلى' }
+};
 function loadCfg() {
   try {
     const raw = localStorage.getItem('zombie3d_cfg');
@@ -2390,6 +2461,12 @@ function updateBigMap(dt) {
 }
 
 /* ---------------- settings screen wiring ---------------- */
+function applyCharacter() {
+  document.querySelectorAll('.segbtn[data-ch]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.ch === CFG.character);
+  });
+}
+
 function setupSettings() {
   const scr = $('settingsScreen');
   if (!scr) return;
@@ -2414,6 +2491,10 @@ function setupSettings() {
   document.querySelectorAll('.segbtn[data-bs]').forEach((b) => b.addEventListener('click', () => {
     CFG.btnSize = (b.dataset.bs === 'big') ? 'big' : 'normal';
     applyCfg(); saveCfg();
+  }));
+  document.querySelectorAll('.segbtn[data-ch]').forEach((b) => b.addEventListener('click', () => {
+    CFG.character = b.dataset.ch; saveCfg(); applyCharacter();
+    showToast('الشخصية: ' + CHARS[CFG.character].name + ' — ' + CHARS[CFG.character].desc);
   }));
   document.querySelectorAll('.segbtn[data-hd]').forEach((b) => b.addEventListener('click', () => {
     CFG.hand = (b.dataset.hd === 'left') ? 'left' : 'right';
@@ -2502,6 +2583,83 @@ function updateGrenades(dt) {
 }
 
 /* ============================================================
+   BETWEEN-WAVE UPGRADES
+   ============================================================ */
+let UP_COUNTS = {};
+const UPGRADES = [
+  {
+    id: 'mag', name: 'مخزن أكبر', desc: '+25% في مخزن كل الأسلحة', cost: 60,
+    apply: () => { WEAPONS.forEach((w) => { if (w.magSize > 0) { w.magSize = Math.round(w.magSize * 1.25); w.mag = w.magSize; w.maxReserve = Math.round(w.maxReserve * 1.2); } }); }
+  },
+  {
+    id: 'dmg', name: 'ضرر أعلى', desc: '+15% ضرر لكل الأسلحة', cost: 80,
+    apply: () => { WEAPONS.forEach((w) => { w.dmg = Math.round(w.dmg * 1.15 * 10) / 10; }); }
+  },
+  {
+    id: 'recoil', name: 'ارتداد أقل', desc:'-30% ارتداد', cost: 50,
+    apply: () => { WEAPONS.forEach((w) => { w.recoil *= 0.7; w.spread *= 0.85; }); }
+  },
+  {
+    id: 'reload', name: 'تلقيم أسرع', desc: '-20% وقت التلقيم', cost: 50,
+    apply: () => { WEAPONS.forEach((w) => { if (w.reloadTime > 0) w.reloadTime = Math.max(0.35, w.reloadTime * 0.8); }); }
+  },
+  {
+    id: 'armor', name: 'سترة واقية', desc: '+40 درع فورًا', cost: 40,
+    apply: () => { player.armor = Math.min(player.maxArmor, player.armor + 40); }
+  },
+  {
+    id: 'nade', name: 'قنبلة زيادة', desc: '+1 قنبلة', cost: 35,
+    apply: () => { player.grenades = Math.min(player.maxGrenades, player.grenades + 1); }
+  },
+  {
+    id: 'hp', name: 'صحة أعلى', desc: '+25 صحة قصوى وتعبئة', cost: 70,
+    apply: () => { player.maxHp += 25; player.hp = Math.min(player.maxHp, player.hp + 25); }
+  }
+];
+let upChoices = [];
+function upCost(u) { return Math.round(u.cost * (1 + 0.5 * (UP_COUNTS[u.id] || 0))); }
+function showUpgrades() {
+  const el = $('upgradePanel');
+  if (!el) return;
+  const pool = UPGRADES.slice();
+  upChoices = [];
+  for (let k = 0; k < 3 && pool.length; k++) {
+    const i = Math.floor(Math.random() * pool.length);
+    upChoices.push(pool.splice(i, 1)[0]);
+  }
+  const box = $('upList');
+  box.innerHTML = '';
+  upChoices.forEach((u, i) => {
+    const b = document.createElement('button');
+    b.className = 'upbtn';
+    b.dataset.up = u.id;
+    const nm = document.createElement('b'); nm.textContent = u.name;
+    const ds = document.createElement('span'); ds.className = 'updesc'; ds.textContent = u.desc;
+    const cs = document.createElement('span'); cs.className = 'upcost'; cs.textContent = upCost(u) + ' نقطة';
+    b.appendChild(nm); b.appendChild(ds); b.appendChild(cs);
+    b.addEventListener('click', () => buyUpgrade(u));
+    box.appendChild(b);
+  });
+  $('upCredits').textContent = String(game.credits);
+  el.classList.remove('hidden');
+}
+function hideUpgrades() {
+  const el = $('upgradePanel');
+  if (el) el.classList.add('hidden');
+}
+function buyUpgrade(u) {
+  const cost = upCost(u);
+  if (game.credits < cost) { showToast('محتاج ' + (cost - game.credits) + ' نقطة كمان'); Sfx.empty(); return; }
+  game.credits -= cost;
+  UP_COUNTS[u.id] = (UP_COUNTS[u.id] || 0) + 1;
+  u.apply();
+  Sfx.pickup();
+  game.hudDirty = true;
+  showToast('اشتريت: ' + u.name);
+  showUpgrades();
+}
+
+/* ============================================================
    GAME FLOW
    ============================================================ */
 function tryFire() {
@@ -2528,7 +2686,15 @@ function clearWorldEntities() {
 
 function resetGame() {
   clearWorldEntities();
-  player.hp = player.maxHp;
+  const CH = CHARS[CFG.character] || CHARS.soldier;
+  player.maxHp = CH.hp;
+  player.hp = CH.hp;
+  player.speedWalk = CH.walk;
+  player.speedRun = CH.run;
+  player.dmgMul = CH.dmg;
+  player.reloadMul = CH.reload;
+  player.y = 0; player.vy = 0; player.grounded = true; player.dashT = 0; player.dashCd = 0;
+  player.stamina = player.maxStamina;
   player.armor = 0;
   player.grenades = 3;
   player.alive = true;
@@ -2547,6 +2713,7 @@ function resetGame() {
   if (viewmodel) viewmodel.kick = 0;
   game.score = 0; game.kills = 0; game.wave = 0; game.waveActive = false;
   game.shots = 0; game.hits = 0; game.weaponKills = [0, 0, 0]; game.streakBest = 0; game.killStreak = 0;
+  game.credits = 0; UP_COUNTS = {}; hideUpgrades();
   game.startT = game.time;
   clearDamageNumbers(); clearHitArcs();
   const bm = $('bigMap'); if (bm) bm.classList.remove('show');
@@ -2854,8 +3021,9 @@ function init() {
   onResize();
   applyCfg();
   renderAch();
+  applyCharacter();
 
-  window.__version = 'v14-grenades-armor';
+  window.__version = 'v16-phase3';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -2869,6 +3037,8 @@ function init() {
     over: gameOver, map: toggleBigMap, cfg: CFG,
     switch: switchWeapon, unlockAll: () => { player.unlocked = WEAPONS.map(() => true); },
     nade: throwGrenade, nades: () => grenades.length,
+    jump: doJump, dash: doDash, pl: () => player,
+    up: () => { showUpgrades(); return upChoices.map((u) => u.id); }, buy: (id) => { const u = UPGRADES.filter((q) => q.id === id)[0]; if (u) buyUpgrade(u); },
     fov: () => Math.round(camera.fov), wpn: () => curWeapon().id, punch: punch,
     dmgCount: () => dmgNums.length, arcs: () => hitArcs.length, ach: () => ACH_ON,
     hurt: (n) => takeDamage(n || 10, { x: player.pos.x + 3, z: player.pos.z }),

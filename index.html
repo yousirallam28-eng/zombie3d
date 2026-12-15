@@ -40,6 +40,10 @@
     text-align:center;min-width:78px;}
   #scoreInfo b{color:#7ee0ff;font-size:18px;display:block;}
 
+  #stamWrap{position:absolute;top:calc(148px + env(safe-area-inset-top));right:14px;width:78px;height:6px;
+    border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;opacity:0;transition:opacity .2s;}
+  #stamBar{height:100%;width:100%;border-radius:4px;background:linear-gradient(90deg,#4aa8ff,#7ee0ff);}
+  body.hand-left #stamWrap{right:auto;left:14px;}
   #minimapWrap{position:absolute;top:calc(10px + env(safe-area-inset-top));left:14px;width:118px;height:118px;
     border-radius:50%;overflow:hidden;border:2px solid rgba(140,200,255,.35);background:rgba(6,10,16,.72);
     box-shadow:0 0 22px rgba(0,0,0,.55);}
@@ -118,8 +122,11 @@
   #btnFire:active,#btnFire.down{background:rgba(200,60,60,.6);}
   #btnReload{right:132px;bottom:calc(96px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:22px;}
   #btnNade{right:132px;bottom:calc(164px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
+  #btnJump{right:132px;bottom:calc(232px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:17px;}
   #nadeWrap{font-size:12px;opacity:.85;white-space:nowrap;}
   #nadeWrap b{color:#ffb04d;font-size:15px;}
+  #creditWrap{font-size:12px;opacity:.85;white-space:nowrap;}
+  #creditWrap b{color:#7ee0ff;font-size:15px;}
   #btnSwap{right:132px;bottom:calc(26px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
   #btnPause{left:14px;top:calc(190px + env(safe-area-inset-top));width:46px;height:46px;font-size:14px;letter-spacing:1px;font-weight:700;}
   #btnCam{left:14px;top:calc(244px + env(safe-area-inset-top));width:46px;height:46px;font-size:13px;font-weight:700;}
@@ -136,6 +143,21 @@
   .hitarc i{position:absolute;left:50%;top:-6px;width:96px;height:16px;margin-left:-48px;border-radius:9px;
     background:linear-gradient(90deg,rgba(255,50,50,0),rgba(255,70,70,1),rgba(255,50,50,0));
     box-shadow:0 0 18px rgba(255,60,60,.85);}
+  #upgradePanel{position:absolute;left:50%;bottom:calc(120px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    width:min(92vw,520px);background:rgba(10,17,26,.93);border:1px solid rgba(126,224,255,.28);border-radius:16px;
+    padding:10px 12px;pointer-events:auto;z-index:15;box-shadow:0 14px 40px rgba(0,0,0,.6);}
+  #upgradePanel.hidden{display:none !important;}
+  .uphead{font-size:12.5px;opacity:.85;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;}
+  .uphead .upc b{color:#ffd166;}
+  #upList{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;}
+  .upbtn{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:right;
+    background:rgba(255,255,255,.06);border:1px solid rgba(150,200,255,.22);border-radius:11px;
+    padding:8px 9px;color:#e8eef6;font-family:inherit;font-size:12px;cursor:pointer;min-height:64px;}
+  .upbtn:active{background:rgba(80,150,220,.35);}
+  .upbtn b{font-size:12.5px;color:#7ee0ff;}
+  .upbtn .updesc{font-size:10.5px;opacity:.7;line-height:1.35;}
+  .upbtn .upcost{font-size:11px;color:#ffd166;margin-top:auto;}
+  @media (max-height:560px){ #upgradePanel{bottom:calc(86px + env(safe-area-inset-bottom));padding:8px 10px;} .upbtn{min-height:54px;font-size:11px;} .upbtn .updesc{display:none;} }
   #toast{position:absolute;left:50%;top:calc(198px + env(safe-area-inset-top));transform:translate(-50%,-8px);
     background:rgba(12,20,30,.92);border:1px solid rgba(255,209,102,.55);border-radius:12px;
     padding:9px 16px;font-size:13.5px;color:#ffd166;opacity:0;transition:opacity .3s,transform .3s;
@@ -173,6 +195,7 @@
   body.hand-left #btnFire{right:auto;left:22px;}
   body.hand-left #btnReload{right:auto;left:132px;}
   body.hand-left #btnNade{right:auto;left:132px;}
+  body.hand-left #btnJump{right:auto;left:132px;}
   body.hand-left #btnSwap{right:auto;left:132px;}
   body.hand-left #btnPause{left:auto;right:14px;}
   body.hand-left #btnCam{left:auto;right:14px;}
@@ -248,6 +271,9 @@
     #btnReload{right:118px;bottom:calc(86px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
     #btnSwap{right:118px;bottom:calc(22px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:18px;}
     #btnNade{right:118px;bottom:calc(150px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
+    #btnJump{right:14px;bottom:calc(250px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:16px;}
+    body.hand-left #btnJump{right:auto;left:14px;}
+    #stamWrap{top:calc(148px + env(safe-area-inset-top));width:70px;}
     #weaponBox{padding:6px 14px;}
     #minimapWrap{width:96px;height:96px;}
     #btnMap{top:calc(112px + env(safe-area-inset-top));}
@@ -275,6 +301,7 @@
     </div>
     <div class="panel" id="waveInfo">الموجة <b id="waveNum">1</b><span id="zLeft">باقي 0</span></div>
     <div class="panel" id="scoreInfo">النقاط<br><b id="score">0</b></div>
+    <div id="stamWrap"><div id="stamBar"></div></div>
   </div>
   <div id="minimapWrap"><canvas id="minimap" width="236" height="236"></canvas></div>
   <button class="tbtn" id="btnMap">خريطة</button>
@@ -287,6 +314,10 @@
   <div id="dmgLayer"></div>
   <div id="hitDir"><div class="hitarc"><i></i></div></div>
   <div id="toast"></div>
+  <div id="upgradePanel" class="hidden">
+    <div class="uphead">طوّر سلاحك <span class="upc">نقاطك: <b id="upCredits">0</b></span></div>
+    <div id="upList"></div>
+  </div>
   <div id="banner"></div>
   <div id="damageFlash"></div>
   <div id="lowHp"></div>
@@ -294,6 +325,7 @@
     <div id="weaponBox">
       <span id="weaponName">مسدس</span>
       <span id="nadeWrap">قنابل <b id="nadeCount">3</b></span>
+      <span id="creditWrap">نقاط <b id="creditTxt">0</b></span>
       <span id="ammoWrap">
         <span id="ammo"><b id="ammoMag">12</b><span class="sep">/</span><span id="ammoRes">60</span></span>
         <span id="ammoCap">المخزن / الاحتياطي</span>
@@ -305,6 +337,7 @@
 <div id="touchLayer" class="hidden">
   <div id="stickBase"><div id="stickThumb"></div></div>
   <button class="tbtn" id="btnFire">ضرب</button>
+  <button class="tbtn" id="btnJump">قفز</button>
   <button class="tbtn" id="btnNade">قنبلة</button>
   <button class="tbtn" id="btnReload">⟳</button>
   <button class="tbtn" id="btnSwap">⇄</button>
@@ -324,7 +357,8 @@
       <div><b>R</b> — إعادة التحميل</div>
       <div><b>1 / 2 / 3</b> — تبديل السلاح</div>
       <div><b>Shift</b> — جري &nbsp;|&nbsp; <b>V</b> — كاميرا &nbsp;|&nbsp; <b>Esc</b> — وقفة</div>
-      <div><b>M</b> — الخريطة الكبيرة</div>
+      <div><b>M</b> — الخريطة الكبيرة &nbsp;|&nbsp; <b>Space</b> — قفز &nbsp;|&nbsp; <b>Q</b> — دحرجة</div>
+      <div><b>G</b> — قنبلة</div>
       <div><b>الإعدادات</b> — الصوت والجودة وحجم الأزرار</div>
     </div>
     <div class="keys hidden" id="keysMobile">
@@ -333,12 +367,22 @@
       <div><b>ضرب</b> — اضغط للضرب، واسحب من نفس الزرار للتصويب</div>
       <div><b>⟳</b> — إعادة التحميل &nbsp;|&nbsp; <b>⇄</b> — تبديل السلاح &nbsp;|&nbsp; <b>كام</b> — تبديل الكاميرا</div>
       <div><b>خريطة</b> — الخريطة الكبيرة &nbsp;|&nbsp; <b>II</b> — وقفة والإعدادات</div>
+      <div><b>قفز</b> — تنط فوق الحواجز &nbsp;|&nbsp; <b>دبل تاب</b> على منطقة التصويب — دحرجة</div>
+      <div><b>جري</b> — دفع العصا لآخرها (بيستهلك طاقة)</div>
     </div>
     <div class="camrow">
       <span class="lbl">الكاميرا</span>
       <div class="seg">
         <button class="segbtn on" data-cam="fp">من عين اللاعب</button>
         <button class="segbtn" data-cam="tp">من ورا الكتف</button>
+      </div>
+    </div>
+    <div class="camrow">
+      <span class="lbl">الشخصية</span>
+      <div class="seg">
+        <button class="segbtn" data-ch="soldier">جندي</button>
+        <button class="segbtn" data-ch="scout">سريع</button>
+        <button class="segbtn" data-ch="tank">ثقيل</button>
       </div>
     </div>
     <div class="camrow">
@@ -455,7 +499,7 @@
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
-<script src="three.min.js"></script>
-<script src="game.js"></script>
+<script src="three.min.js?v=16"></script>
+<script src="game.js?v=16"></script>
 </body>
 </html>
