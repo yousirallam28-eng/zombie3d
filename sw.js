@@ -1,5 +1,5 @@
 /* نجاة من الزومبي 3D — service worker (offline-first) */
-const CACHE = 'zombie3d-v9';
+const CACHE = 'zombie3d-v10';
 const ASSETS = [
   './',
   './index.html',

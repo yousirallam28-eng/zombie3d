@@ -1304,8 +1304,11 @@ function updatePlayer(dt) {
   const sprinting = input.sprint && moving && iy > 0.2 && !IS_TOUCH;
   const speed = sprinting ? p.speedRun : p.speedWalk;
 
+  // forward = (sin yaw, cos yaw); screen-right is the opposite of +X at yaw 0, i.e. (-cos yaw, sin yaw).
+  // Both axes are relative to where the camera looks, so the stick always moves the player the way
+  // the view is facing (push up = walk where you look, push right = strafe right on screen).
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-  const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+  const rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
   let vx = fx * iy + rx * ix;
   let vz = fz * iy + rz * ix;
   const vm = Math.hypot(vx, vz);
@@ -1737,10 +1740,14 @@ function setupInput() {
       if (d > STICK_R) { dx = (dx / d) * STICK_R; dy = (dy / d) * STICK_R; }
       stickThumb.style.transform = 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))';
       const mag = Math.hypot(dx, dy);
-      if (mag < 6) { input.move.x = 0; input.move.y = 0; }
-      else {
-        input.move.x = dx / STICK_R;
-        input.move.y = -dy / STICK_R;
+      const dead = 7;
+      let m = mag <= dead ? 0 : (mag - dead) / (STICK_R - dead);
+      m = m * m * (3 - 2 * m);            // smoothstep: fine near the centre, full speed at the rim
+      if (mag > 0.001 && m > 0) {
+        input.move.x = (dx / mag) * m;
+        input.move.y = -(dy / mag) * m;
+      } else {
+        input.move.x = 0; input.move.y = 0;
       }
     } else if (e.pointerId === lookId) {
       const dx = e.clientX - lookLast.x, dy = e.clientY - lookLast.y;
@@ -2132,7 +2139,7 @@ function init() {
   setCamMode(savedCam);
   onResize();
 
-  window.__version = 'v9-aim-fixed';
+  window.__version = 'v10-move-fixed';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
