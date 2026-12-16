@@ -2201,9 +2201,9 @@ function findMantleTarget() {
     if (top < p.y + 0.35 || top > p.y + 1.75) continue;               // must be a reachable lip
     const cx = clamp(p.pos.x, b.x1, b.x2), cz = clamp(p.pos.z, b.z1, b.z2);
     const ddx = cx - p.pos.x, ddz = cz - p.pos.z, d = Math.hypot(ddx, ddz);
-    if (d > p.radius + 0.5) continue;                                 // must be touching it
+    if (d > p.radius + 1.0) continue;                                 // a step or two away is close enough
     const nx = d > 1e-4 ? ddx / d : dx, nz = d > 1e-4 ? ddz / d : dz;
-    if (nx * dx + nz * dz < 0.4) continue;                            // must push toward it
+    if (nx * dx + nz * dz < 0.3) continue;                            // must push toward it
     const inset = Math.min(p.radius + 0.1, Math.max(0.14, (b.x2 - b.x1) / 2 - 0.05), Math.max(0.14, (b.z2 - b.z1) / 2 - 0.05));
     const tx = cx + nx * inset, tz = cz + nz * inset;
     if (blockedAbove(tx, tz, top)) continue;                          // no room to stand
@@ -4444,7 +4444,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v27-saver';
+  window.__version = 'v28-climb-reach';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
