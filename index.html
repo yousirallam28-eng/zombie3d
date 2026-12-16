@@ -498,9 +498,10 @@
     <p class="sub" id="ovBest" style="margin-bottom:10px"></p>
     <div class="secttl">قتلاك بكل سلاح</div>
     <div class="wlist" id="ovWeapons"></div>
-    <div class="secttl">أحسن 5 جلسات على الجهاز</div>
+    <div class="secttl">أفضل 10 نتائج على الجهاز</div>
     <div class="wlist" id="ovTop"></div>
     <button class="btn" id="btnAgain" style="margin-top:14px">العب تاني</button>
+    <button class="btn ghost" id="btnShare">شارك نتيجتك</button>
     <button class="btn ghost" id="btnSettingsOver">الإعدادات والإنجازات</button>
   </div>
 </div>
@@ -514,6 +515,20 @@
       <span class="lbl">حساسية التصويب</span>
       <input type="range" class="sensRange" min="40" max="200" step="5" value="100">
       <span class="lbl sensVal">100%</span>
+    </div>
+  <div class="camrow">
+      <span class="lbl">الموسيقى</span>
+      <div class="seg">
+        <button class="segbtn" data-mus="on">تشغيل</button>
+        <button class="segbtn" data-mus="off">إيقاف</button>
+      </div>
+    </div>
+    <div class="camrow">
+      <span class="lbl">المعلّق الصوتي</span>
+      <div class="seg">
+        <button class="segbtn" data-ann="on">تشغيل</button>
+        <button class="segbtn" data-ann="off">إيقاف</button>
+      </div>
     </div>
     <div class="camrow">
       <span class="lbl">الصوت</span>
@@ -554,7 +569,7 @@
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
-<script src="three.min.js?v=22"></script>
-<script src="game.js?v=22"></script>
+<script src="three.min.js?v=23"></script>
+<script src="game.js?v=23"></script>
 </body>
 </html>

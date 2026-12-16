@@ -21,6 +21,11 @@ const MAX_DPR = IS_MOBILE ? 1.5 : 2;
 function fmt(n) { return String(Math.round(n)); }
 
 /* ---------------- audio (all synthesized) ---------------- */
+const GROWL_RANGE = {
+  walker: [60, 85], runner: [95, 130], brute: [40, 58], boss: [30, 46],
+  crawler: [125, 165], exploder: [70, 95], armored: [52, 72], jumper: [100, 140],
+  spitter: [80, 110], screamer: [135, 185], ghost: [44, 68]
+};
 const Sfx = (function () {
   let ctx = null, master = null, noiseBuf = null, vol = 0.55;
   function ensure() {
@@ -86,15 +91,16 @@ const Sfx = (function () {
     hit() { if (ctx) noise(0.09, 'bandpass', 900, 2, 0.3, 1.3); },
     headshot() { if (ctx) { tone('triangle', 1200, 620, 0.11, 0.22); noise(0.12, 'bandpass', 2600, 2, 0.25, 1.2); } },
     hurt() { if (ctx) { tone('sawtooth', 200, 60, 0.28, 0.3); noise(0.2, 'lowpass', 700, 1, 0.25, 0.8); } },
-    growl() {
+    growl(type) {
       if (!ctx) return;
+      const R = GROWL_RANGE[type] || GROWL_RANGE.walker;
       const o = ctx.createOscillator(); o.type = 'sawtooth';
       const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420;
       const g = ctx.createGain();
       const t = t0(), dur = rnd(0.5, 0.9);
-      o.frequency.setValueAtTime(rnd(60, 85), t);
-      o.frequency.linearRampToValueAtTime(rnd(95, 135), t + dur * 0.5);
-      o.frequency.linearRampToValueAtTime(rnd(50, 70), t + dur);
+      o.frequency.setValueAtTime(rnd(R[0], R[1]), t);
+      o.frequency.linearRampToValueAtTime(rnd(R[1] * 1.35, R[1] * 1.7), t + dur * 0.5);
+      o.frequency.linearRampToValueAtTime(rnd(R[0] * 0.8, R[0] * 1.1), t + dur);
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.12, t + 0.09);
       g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
@@ -123,6 +129,7 @@ const Sfx = (function () {
     throwNade() { if (ctx) noise(0.14, 'bandpass', 700, 1.2, 0.16, 0.9); },
     jump() { if (ctx) tone('sine', 320, 520, 0.12, 0.12); },
     dash() { if (ctx) noise(0.18, 'bandpass', 1200, 1.1, 0.14, 1.5); },
+    audio() { return ensure() ? { ctx: ctx, master: master } : null; },
     scream() {
       if (!ctx) return;
       tone('sawtooth', 700, 1500, 0.55, 0.16);
@@ -135,6 +142,76 @@ const Sfx = (function () {
   };
   return api;
 })();
+
+/* ---------------- background music (procedural) ---------------- */
+const Music = (function () {
+  let ctx = null, out = null, timer = null, step = 0, playing = false;
+  const BASS = [0, 0, 3, 0, 5, 3, 0, -2];
+  function note(freq, dur, type, gain, when) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type || 'triangle';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(gain, when + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0008, when + dur);
+    o.connect(g); g.connect(out);
+    o.start(when); o.stop(when + dur + 0.02);
+  }
+  function tick() {
+    if (!ctx || !playing) return;
+    const now = ctx.currentTime + 0.02;
+    const root = 55;
+    const semi = BASS[step % BASS.length];
+    const f = root * Math.pow(2, semi / 12);
+    note(f, 0.42, 'triangle', 0.12, now);
+    if (step % 4 === 0) note(f * 2, 0.2, 'sine', 0.05, now);
+    if (step % 8 === 4) note(f * 3, 0.5, 'sine', 0.035, now);
+    if (step % 2 === 0) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(120, now);
+      o.frequency.exponentialRampToValueAtTime(45, now + 0.12);
+      g.gain.setValueAtTime(0.16, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+      o.connect(g); g.connect(out); o.start(now); o.stop(now + 0.18);
+    }
+    step++;
+  }
+  function start() {
+    if (playing) return;
+    const a = Sfx.audio();
+    if (!a) return;
+    ctx = a.ctx;
+    out = ctx.createGain();
+    out.gain.value = 0.55;
+    out.connect(a.master);
+    playing = true;
+    step = 0;
+    timer = setInterval(tick, 460);
+  }
+  function stop() {
+    playing = false;
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+  return { start: start, stop: stop, isPlaying: () => playing };
+})();
+
+function announce(text) {
+  if (!CFG.announcer) return;
+  try {
+    const S = window.speechSynthesis;
+    if (!S) return;
+    S.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ar-EG';
+    u.rate = 1.0;
+    u.pitch = 0.9;
+    u.volume = clamp(CFG.vol, 0, 1);
+    const v = S.getVoices().find((x) => (x.lang || '').toLowerCase().indexOf('ar') === 0);
+    if (v) u.voice = v;
+    S.speak(u);
+  } catch (e) { }
+}
 
 /* ---------------- textures (procedural, no files) ---------------- */
 function makeCanvas(size) {
@@ -1639,6 +1716,7 @@ function damageZombie(z, dmg, headshot, point) {
     if (z.stage === 0 && frac < 0.66) {
       z.stage = 1; z.speed *= 1.15;
       showBanner('الزعيم غضبان', 'بيستدعي زومبي زيادة');
+      announce('الزعيم غضبان');
       for (let k = 0; k < 3; k++) {
         const a = Math.random() * TAU, r = rnd(2, 3.5);
         createZombie('walker', z.group.position.x + Math.cos(a) * r, z.group.position.z + Math.sin(a) * r, 1.1, 1.05);
@@ -1686,7 +1764,7 @@ function killZombie(z, headshot) {
     { color: BLOOD, speed: 3.2, size: 0.13, life: 0.9, up: 1.4, gravity: 11 });
   if (z.type === 'boss' || z.type === 'brute') {
     game.shake = Math.min(0.6, game.shake + 0.22);
-    Sfx.growl();
+    Sfx.growl(z.type);
   }
   // drops
   const r = Math.random();
@@ -1875,6 +1953,7 @@ function startWave(n) {
   const phaseLabel = phase === 'night' ? 'ليل' : phase === 'dusk' ? 'مغرب' : 'نهار';
   setTimeout(() => showToast('الموجة ' + n + ': ' + phaseLabel + ' — ' + WEATHER[weather].label), 900);
   showBanner('الموجة ' + n, game.spawnQueue.length + ' زومبي جايين');
+  announce('الموجة ' + n);
   // unlock weapons
   WEAPONS.forEach((w, i) => {
     if (!player.unlocked[i] && n >= w.unlockWave) {
@@ -1914,7 +1993,7 @@ function updateWaves(dt) {
         const sp = new THREE.Vector3(spot.x + rnd(-1.5, 1.5), 0, spot.z + rnd(-1.5, 1.5));
         resolveCollisions(sp, 0.7);   // never spawn inside a wall or a crate
         createZombie(type, sp.x, sp.z, hpMul, spdMul);
-        if (Math.random() < 0.25) Sfx.growl();
+        if (Math.random() < 0.25) Sfx.growl(type);
         game.spawnTimer = Math.max(0.28, 0.75 - game.wave * 0.03);
       }
     } else if (aliveZombies() === 0) {
@@ -2370,7 +2449,7 @@ function updateZombies(dt) {
         z.leapDir = { x: dx / dist, z: dz / dist };
         z.leapTotal = 0.55;
         z.leapT = 0.55;
-        Sfx.growl();
+        Sfx.growl(z.type);
       }
     }
     if (T2.boom && p.alive && dist < 1.7 && !z.dead) {
@@ -2440,7 +2519,7 @@ function updateZombies(dt) {
         z.attackCd = z.enraged ? 0.85 : 1.15;
         lunge = 1;
         takeDamage(z.dmg * (z.enraged ? 1.25 : 1), g.position);
-        if (Math.random() < 0.45) Sfx.growl();
+        if (Math.random() < 0.45) Sfx.growl(z.type);
       }
       z.phase += dt * 1.2;
     }
@@ -2865,7 +2944,7 @@ function aimAssist(dt) {
 /* ============================================================
    v12: SETTINGS, STATS, ACHIEVEMENTS, DAMAGE NUMBERS, BIG MAP
    ============================================================ */
-const CFG = { sens: 1, vol: 0.55, quality: 'high', dmgNums: true, btnSize: 'normal', hand: 'right', character: 'soldier', map: 'city' };
+const CFG = { sens: 1, vol: 0.55, quality: 'high', dmgNums: true, btnSize: 'normal', hand: 'right', character: 'soldier', map: 'city', music: true, announcer: true };
 const MAPS = { city: 'الشارع', hospital: 'المستشفى', metro: 'المترو' };
 const CHARS = {
   soldier: { name: 'جندي', hp: 100, walk: 4.1, run: 6.3, dmg: 1, reload: 1, desc: 'متوازن' },
@@ -2917,6 +2996,7 @@ function addXP(n) {
   }
   if (ups > 0) {
     showBanner('لفل ' + PROG.level, '+30 عملة');
+    announce('مستوى جديد');
     Sfx.levelUp();
   }
   saveProg();
@@ -3105,7 +3185,7 @@ function loadBestW() {
 }
 function saveBestW() { try { localStorage.setItem('zombie3d_bestw', JSON.stringify(BEST_W)); } catch (e) { } }
 
-const TOPN = 5;
+const TOPN = 10;
 let TOP = [];
 function loadTop() {
   try {
@@ -3341,6 +3421,10 @@ function applyCharacter() {
   });
 }
 
+function syncMusic() {
+  if (CFG.music) Music.start(); else Music.stop();
+}
+
 function setupSettings() {
   const scr = $('settingsScreen');
   if (!scr) return;
@@ -3365,6 +3449,16 @@ function setupSettings() {
   document.querySelectorAll('.segbtn[data-bs]').forEach((b) => b.addEventListener('click', () => {
     CFG.btnSize = (b.dataset.bs === 'big') ? 'big' : 'normal';
     applyCfg(); saveCfg();
+  }));
+  document.querySelectorAll('.segbtn[data-mus]').forEach((b) => b.addEventListener('click', () => {
+    CFG.music = (b.dataset.mus === 'on');
+    document.querySelectorAll('.segbtn[data-mus]').forEach((x) => x.classList.toggle('on', x.dataset.mus === b.dataset.mus));
+    saveCfg(); syncMusic();
+  }));
+  document.querySelectorAll('.segbtn[data-ann]').forEach((b) => b.addEventListener('click', () => {
+    CFG.announcer = (b.dataset.ann === 'on');
+    document.querySelectorAll('.segbtn[data-ann]').forEach((x) => x.classList.toggle('on', x.dataset.ann === b.dataset.ann));
+    saveCfg();
   }));
   document.querySelectorAll('.segbtn[data-map]').forEach((b) => b.addEventListener('click', () => {
     if (CFG.map === b.dataset.map) return;
@@ -3632,6 +3726,7 @@ function resetGame() {
 }
 
 function startGame() {
+  syncMusic();
   resetGame();
   Sfx.unlock();
   Sfx.setVolume(CFG.vol);
@@ -3718,6 +3813,24 @@ function gameOver() {
   checkAch();
   $('ovBest').textContent = isBest ? 'أعلى نتيجة جديدة!' : 'أعلى نتيجة: ' + best;
   setTimeout(() => { $('overScreen').classList.remove('hidden'); }, 900);
+}
+
+function shareResult() {
+  const txt = 'لعبت نجاة من الزومبي 3D ووصلت للموجة ' + game.wave + ' وقتلت ' + game.kills +
+    ' زومبي وجبت ' + game.score + ' نقطة. جرب تكسر رقمي: https://yousirallam28-eng.github.io/zombie3d/';
+  try {
+    if (navigator.share) {
+      navigator.share({ title: 'نجاة من الزومبي 3D', text: txt, url: 'https://yousirallam28-eng.github.io/zombie3d/' }).catch(() => { });
+      return;
+    }
+  } catch (e) { }
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => showToast('النتيجة اتنسخت — الصقها في أي مكان')).catch(() => { });
+      return;
+    }
+  } catch (e) { }
+  showToast(txt);
 }
 
 /* ---------------- rotate hint ---------------- */
@@ -3825,6 +3938,7 @@ function setupScreens() {
   $('btnResume').addEventListener('click', resumeGame);
   $('btnRestartPause').addEventListener('click', startGame);
   $('btnAgain').addEventListener('click', showCards);
+  const sh = $('btnShare'); if (sh) sh.addEventListener('click', shareResult);
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing') pauseGame(); });
@@ -3942,7 +4056,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v22-cards-daily';
+  window.__version = 'v23-audio-share';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -3960,7 +4074,7 @@ function init() {
     zt: (t, x, z) => createZombie(t, x, z, 1, 1), zlist: () => zombies, acids: () => acids.length, bars: () => healthBars.length,
     dmgZ: damageZombie, los: (a, b) => hasLineOfSight(a, b), queue: (n) => buildWaveQueue(n),
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateZombies(dt); updateAcids(dt); updateHealthBars(); updateBossBar(); } },
-    prog: () => PROG, addXP: addXP, shop: renderShop, cards: () => cardOffers, showCards: showCards, daily: () => DAILY, bumpDaily: bumpDaily, stepP: (dt, n) => { for (let i = 0; i < (n || 1); i++) updatePlayer(dt); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2), +player.y.toFixed(2)]; },
+    prog: () => PROG, addXP: addXP, shop: renderShop, music: () => Music.isPlaying(), announce: announce, share: shareResult, cards: () => cardOffers, showCards: showCards, daily: () => DAILY, bumpDaily: bumpDaily, stepP: (dt, n) => { for (let i = 0; i < (n || 1); i++) updatePlayer(dt); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2), +player.y.toFixed(2)]; },
     env: ENV, doors: () => doors, door: toggleNearestDoor, collide: () => { resolveCollisions(player.pos, player.radius); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2)]; }, barrels: () => barrels, setEnv: setEnvironment, stepE: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateBarrelsAndDoors(dt); updateEnvironment(dt); } },
     up: () => { showUpgrades(); return upChoices.map((u) => u.id); }, buy: (id) => { const u = UPGRADES.filter((q) => q.id === id)[0]; if (u) buyUpgrade(u); },
     fov: () => Math.round(camera.fov), wpn: () => curWeapon().id, punch: punch,
