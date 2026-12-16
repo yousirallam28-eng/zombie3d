@@ -129,6 +129,7 @@
   #btnReload{right:132px;bottom:calc(96px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:22px;}
   #btnNade{right:132px;bottom:calc(164px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
   #btnJump{right:132px;bottom:calc(232px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:17px;}
+  #btnSlide{right:198px;bottom:calc(232px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:16px;}
   #nadeWrap{font-size:12px;opacity:.85;white-space:nowrap;}
   #nadeWrap b{color:#ffb04d;font-size:15px;}
   #creditWrap{font-size:12px;opacity:.85;white-space:nowrap;}
@@ -203,6 +204,7 @@
   body.hand-left #btnReload{right:auto;left:132px;}
   body.hand-left #btnNade{right:auto;left:132px;}
   body.hand-left #btnJump{right:auto;left:132px;}
+  body.hand-left #btnSlide{right:auto;left:198px;}
   body.hand-left #btnSwap{right:auto;left:132px;}
   body.hand-left #btnPause{left:auto;right:14px;}
   body.hand-left #btnCam{left:auto;right:14px;}
@@ -280,7 +282,9 @@
     #btnSwap{right:118px;bottom:calc(22px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:18px;}
     #btnNade{right:118px;bottom:calc(150px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
     #btnJump{right:14px;bottom:calc(250px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:16px;}
+    #btnSlide{right:74px;bottom:calc(250px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:15px;}
     body.hand-left #btnJump{right:auto;left:14px;}
+    body.hand-left #btnSlide{right:auto;left:74px;}
     #stamWrap{top:calc(148px + env(safe-area-inset-top));width:70px;}
     #weaponBox{padding:6px 14px;}
     #minimapWrap{width:96px;height:96px;}
@@ -351,6 +355,7 @@
 <div id="touchLayer" class="hidden">
   <div id="stickBase"><div id="stickThumb"></div></div>
   <button class="tbtn" id="btnFire">ضرب</button>
+  <button class="tbtn" id="btnSlide">زحلق</button>
   <button class="tbtn" id="btnJump">قفز</button>
   <button class="tbtn" id="btnNade">قنبلة</button>
   <button class="tbtn" id="btnReload">⟳</button>
@@ -371,7 +376,7 @@
       <div><b>R</b> — إعادة التحميل</div>
       <div><b>1 / 2 / 3</b> — تبديل السلاح</div>
       <div><b>Shift</b> — جري &nbsp;|&nbsp; <b>V</b> — كاميرا &nbsp;|&nbsp; <b>Esc</b> — وقفة</div>
-      <div><b>M</b> — الخريطة الكبيرة &nbsp;|&nbsp; <b>Space</b> — قفز &nbsp;|&nbsp; <b>Q</b> — دحرجة</div>
+      <div><b>M</b> — الخريطة الكبيرة &nbsp;|&nbsp; <b>Space</b> — قفز &nbsp;|&nbsp; <b>Ctrl</b> — زحلقة &nbsp;|&nbsp; <b>Q</b> — دحرجة</div>
       <div><b>G</b> — قنبلة &nbsp;|&nbsp; <b>E</b> — افتح/اقفل باب قريب</div>
       <div><b>الإعدادات</b> — الصوت والجودة وحجم الأزرار</div>
     </div>
@@ -381,7 +386,8 @@
       <div><b>ضرب</b> — اضغط للضرب، واسحب من نفس الزرار للتصويب</div>
       <div><b>⟳</b> — إعادة التحميل &nbsp;|&nbsp; <b>⇄</b> — تبديل السلاح &nbsp;|&nbsp; <b>كام</b> — تبديل الكاميرا</div>
       <div><b>خريطة</b> — الخريطة الكبيرة &nbsp;|&nbsp; <b>II</b> — وقفة والإعدادات</div>
-      <div><b>قفز</b> — تنط فوق الحواجز &nbsp;|&nbsp; <b>دبل تاب</b> على منطقة التصويب — دحرجة</div>
+      <div><b>قفز</b> — تنط فوق الحواجز &nbsp;|&nbsp; <b>زحلق</b> — تزحلق قدامك بسرعة وواطي</div>
+      <div><b>دبل تاب</b> على منطقة التصويب — دحرجة سريعة</div>
       <div><b>جري</b> — دفع العصا لآخرها (بيستهلك طاقة)</div>
       <div><b>باب</b> — زرار «باب» بيقفل/يفتح أقرب باب عليك</div>
     </div>
@@ -569,7 +575,7 @@
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
-<script src="three.min.js?v=23"></script>
-<script src="game.js?v=23"></script>
+<script src="three.min.js?v=24"></script>
+<script src="game.js?v=24"></script>
 </body>
 </html>

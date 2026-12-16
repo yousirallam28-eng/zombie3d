@@ -137,6 +137,7 @@ const Sfx = (function () {
     },
     spit() { if (ctx) noise(0.12, 'highpass', 2400, 1.2, 0.1, 1.6); },
     door() { if (ctx) { noise(0.22, 'lowpass', 420, 1.0, 0.16, 0.8); tone('square', 180, 90, 0.16, 0.08); } },
+    slide() { if (ctx) { noise(0.45, 'bandpass', 900, 0.8, 0.14, 1.3); tone('sine', 260, 120, 0.25, 0.07); } },
     levelUp() { if (ctx) { tone('triangle', 520, 780, 0.16, 0.14); setTimeout(() => tone('triangle', 780, 1040, 0.2, 0.13), 120); } },
     buy() { if (ctx) { tone('sine', 880, 660, 0.1, 0.12); } }
   };
@@ -920,6 +921,7 @@ const player = {
   group: null, pos: new THREE.Vector3(0, 0, 8), yaw: 0, radius: 0.42,
   hp: 100, maxHp: 100, armor: 0, maxArmor: 100, grenades: 3, maxGrenades: 6, alive: true, invuln: 0,
   stamina: 100, maxStamina: 100, y: 0, vy: 0, grounded: true, dashT: 0, dashCd: 0, dmgMul: 1, reloadMul: 1,
+  slideT: 0, slideCd: 0, slideDir: { x: 0, z: 1 }, slideDrop: 0, jumpMul: 1, slideMul: 1,
   walkPhase: 0, bob: 0, recoilT: 0,
   weapon: 0, unlocked: [true, false, false, false, false, false, false, false],
   speedWalk: 4.1, speedRun: 6.3
@@ -1100,6 +1102,21 @@ function buildViewmodel() {
   muzzle.position.set(VM_MUZZLE[0][0], VM_MUZZLE[0][1], VM_MUZZLE[0][2]);
 }
 
+function updateSlideFx(dt) {
+  const p = player;
+  // third-person body: crouch forward while sliding
+  if (p.group) {
+    const k = p.slideDrop || 0;
+    p.group.rotation.x = k * 0.55;
+    p.group.position.y = p.y + (k > 0.02 ? -0.32 * k : 0);
+  }
+  if (p.slideT > 0 && Math.random() < dt * 30) {
+    particles.spawn(p.pos.x + rnd(-0.3, 0.3), 0.12, p.pos.z + rnd(-0.3, 0.3),
+      rnd(-0.6, 0.6), rnd(0.3, 1.1), rnd(-0.6, 0.6),
+      { r: 0.62, g: 0.6, b: 0.58 }, 0.14, 0.5, 2.2);
+  }
+}
+
 function updateViewmodel(dt) {
   if (!viewmodel) return;
   const vm = viewmodel;
@@ -1117,15 +1134,16 @@ function updateViewmodel(dt) {
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
   const baseX = aspect < 1 ? 0.1 : 0.15;
   const baseY = aspect < 1 ? -0.13 : -0.16;
+  const sl = player.slideDrop || 0;
   vm.group.position.set(
     baseX + bobX - vm.lookX * 0.35,
-    baseY - bobY - dip * 0.09 - vm.lookY * 0.22,
-    -0.5 + k * 0.14
+    baseY - bobY - dip * 0.09 - vm.lookY * 0.22 - sl * 0.42,
+    -0.5 + k * 0.14 + sl * 0.16
   );
   vm.group.rotation.set(
-    0.02 - k * 0.7 + dip * 0.55,
+    0.02 - k * 0.7 + dip * 0.55 + sl * 0.5,
     -0.13 - vm.lookX * 0.8,
-    0.01 + dip * 0.3 + vm.lookX * 0.5
+    0.01 + dip * 0.3 + vm.lookX * 0.5 - sl * 0.35
   );
 }
 
@@ -2073,10 +2091,28 @@ let camMode = 'fp';   // 'fp' = من عين اللاعب (default) | 'tp' = من
 function doJump() {
   if (!player.alive || game.state !== 'playing') return;
   if (!player.grounded) return;
-  player.vy = 5.1;
+  player.vy = 5.1 * (player.jumpMul || 1);
   player.grounded = false;
   Sfx.jump();
 }
+function doSlide() {
+  if (!player.alive || game.state !== 'playing') return;
+  if (player.slideT > 0 || player.slideCd > 0) return;
+  if (player.stamina < 18) return;
+  const mx = input.move.x, my = input.move.y;
+  const m = Math.hypot(mx, my);
+  player.slideDir = m > 0.15
+    ? { x: (Math.sin(camYaw) * my - Math.cos(camYaw) * mx) / m, z: (Math.cos(camYaw) * my + Math.sin(camYaw) * mx) / m }
+    : { x: Math.sin(camYaw), z: Math.cos(camYaw) };
+  const dur = 0.7 * (player.slideMul || 1);
+  player.slideT = dur;
+  player.slideCd = dur + 0.5;
+  player.stamina = Math.max(0, player.stamina - 18);
+  player.invuln = Math.max(player.invuln, 0.2);
+  game.hudDirty = true;
+  Sfx.slide();
+}
+
 function doDash() {
   if (!player.alive || game.state !== 'playing') return;
   if (player.dashCd > 0 || player.stamina < 22) return;
@@ -2110,6 +2146,9 @@ function updatePlayer(dt) {
   }
   if (p.dashCd > 0) p.dashCd -= dt;
   if (p.dashT > 0) p.dashT -= dt;
+  if (p.slideCd > 0) p.slideCd -= dt;
+  if (p.slideT > 0) p.slideT -= dt;
+  p.slideDrop = lerp(p.slideDrop, p.slideT > 0 ? 0.62 : 0, Math.min(1, dt * 12));
 
   let ix = input.move.x, iy = input.move.y;
   const mag = Math.hypot(ix, iy);
@@ -2139,6 +2178,10 @@ function updatePlayer(dt) {
     const dsp = p.speedRun * 2.5;
     vx = p.dashDir.x * dsp;
     vz = p.dashDir.z * dsp;
+  } else if (p.slideT > 0) {
+    const ssp = p.speedRun * 2.15;
+    vx = p.slideDir.x * ssp;
+    vz = p.slideDir.z * ssp;
   }
   p.pos.x += vx * dt;
   p.pos.z += vz * dt;
@@ -2193,7 +2236,7 @@ function updateCamera(dt) {
   if (camMode === 'fp') {
     const moving = Math.min(1, Math.hypot(input.move.x, input.move.y));
     const bob = Math.sin(player.walkPhase * 2) * 0.016 * moving;
-    const eye = new THREE.Vector3(player.pos.x, 1.62 + player.y + bob, player.pos.z);
+    const eye = new THREE.Vector3(player.pos.x, 1.62 + player.y - (player.slideDrop || 0) + bob, player.pos.z);
     const cp0 = Math.cos(camPitch), sp0 = Math.sin(camPitch);
     const f = new THREE.Vector3(Math.sin(camYaw) * cp0, sp0, Math.cos(camYaw) * cp0);
     if (game.shake > 0.001) {
@@ -2207,7 +2250,7 @@ function updateCamera(dt) {
   }
 
   // ---------- third person ----------
-  const target = new THREE.Vector3(player.pos.x, 1.68 + player.y, player.pos.z);
+  const target = new THREE.Vector3(player.pos.x, 1.68 + player.y - (player.slideDrop || 0), player.pos.z);
   const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
   const fwd = new THREE.Vector3(Math.sin(camYaw) * cp, sp, Math.cos(camYaw) * cp);
 
@@ -2337,7 +2380,7 @@ function updateAcids(dt) {
     let gone = a.life <= 0 || mp.y < 0.05 || pointBlocked(mp);
     if (!gone && player.alive) {
       const d = Math.hypot(mp.x - player.pos.x, mp.z - player.pos.z);
-      if (d < 0.75) {
+      if (d < 0.75 && !(player.slideT > 0)) {
         takeDamage(9, mp);
         gone = true;
       }
@@ -2747,6 +2790,7 @@ function setupInput() {
     if (e.code === 'KeyG') throwGrenade();
     if (e.code === 'Space') { e.preventDefault(); doJump(); }
     if (e.code === 'KeyQ') doDash();
+    if (e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'KeyC') { e.preventDefault(); doSlide(); }
     if (e.code === 'KeyE') toggleNearestDoor();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
@@ -2808,6 +2852,7 @@ function setupInput() {
     }
     if (tgt && tgt.id === 'btnNade') { throwGrenade(); return; }
     if (tgt && tgt.id === 'btnJump') { doJump(); return; }
+    if (tgt && tgt.id === 'btnSlide') { doSlide(); return; }
     if (tgt && tgt.id === 'btnDoor') { toggleNearestDoor(); return; }
     if (tgt && tgt.id === 'btnReload') { startReload(); return; }
     if (tgt && tgt.id === 'btnSwap') {
@@ -2963,13 +3008,15 @@ function loadCfg() {
 function saveCfg() { try { localStorage.setItem('zombie3d_cfg', JSON.stringify(CFG)); } catch (e) { } }
 
 const STORE = { kills: 0, headshots: 0, bosses: 0, waves: 0, games: 0, bestScore: 0, bestWave: 0 };
-const PROG = { xp: 0, level: 1, coins: 0, perms: { dmg: 0, hp: 0, reload: 0, nade: 0, speed: 0 } };
+const PROG = { xp: 0, level: 1, coins: 0, perms: { dmg: 0, hp: 0, reload: 0, nade: 0, speed: 0, jump: 0, slide: 0 } };
 const PERMS = [
   { id: 'dmg', name: 'ضرر أعلى', desc: '+4% ضرر لكل مستوى', base: 60, max: 10 },
   { id: 'hp', name: 'صحة أعلى', desc: '+8 صحة لكل مستوى', base: 50, max: 10 },
   { id: 'reload', name: 'تلقيم أسرع', desc: '-4% وقت التلقيم', base: 55, max: 8 },
   { id: 'nade', name: 'قنابل زيادة', desc: '+1 قنبلة كل مستويين', base: 70, max: 6 },
-  { id: 'speed', name: 'سرعة أعلى', desc: '+2% سرعة حركة', base: 45, max: 8 }
+  { id: 'speed', name: 'سرعة أعلى', desc: '+2% سرعة حركة', base: 45, max: 8 },
+  { id: 'jump', name: 'بوت قفز', desc: '+8% قوة القفز', base: 55, max: 8 },
+  { id: 'slide', name: 'زحلقة أطول', desc: '+10% مدة الزحلقة', base: 55, max: 8 }
 ];
 function xpNeed(l) { return 120 + (l - 1) * 70; }
 function loadProg() {
@@ -3688,6 +3735,9 @@ function resetGame() {
   player.reloadMul = CH.reload * (1 - 0.04 * pm.reload);
   player.maxGrenades = 6 + Math.floor(pm.nade / 2);
   player.grenades = player.maxGrenades;
+  player.jumpMul = 1 + 0.08 * (pm.jump || 0);
+  player.slideMul = 1 + 0.10 * (pm.slide || 0);
+  player.slideT = 0; player.slideCd = 0; player.slideDrop = 0;
   player.y = 0; player.vy = 0; player.grounded = true; player.dashT = 0; player.dashCd = 0;
   player.stamina = player.maxStamina;
   player.armor = 0;
@@ -3895,6 +3945,7 @@ function tick() {
     }
     updateCamera(dt);
     updateViewmodel(dt);
+    updateSlideFx(dt);
     if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) hud.banner.classList.remove('show'); }
     game.hitmark = Math.max(0, game.hitmark - dt);
     updateCrosshair(dt);
@@ -4056,7 +4107,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v23-audio-share';
+  window.__version = 'v24-slide';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -4070,7 +4121,7 @@ function init() {
     over: gameOver, map: toggleBigMap, cfg: CFG,
     switch: switchWeapon, unlockAll: () => { player.unlocked = WEAPONS.map(() => true); },
     nade: throwGrenade, nades: () => grenades.length,
-    jump: doJump, dash: doDash, pl: () => player,
+    jump: doJump, dash: doDash, slide: doSlide, pl: () => player,
     zt: (t, x, z) => createZombie(t, x, z, 1, 1), zlist: () => zombies, acids: () => acids.length, bars: () => healthBars.length,
     dmgZ: damageZombie, los: (a, b) => hasLineOfSight(a, b), queue: (n) => buildWaveQueue(n),
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateZombies(dt); updateAcids(dt); updateHealthBars(); updateBossBar(); } },
