@@ -138,16 +138,20 @@ const Sfx = (function () {
     spit() { if (ctx) noise(0.12, 'highpass', 2400, 1.2, 0.1, 1.6); },
     door() { if (ctx) { noise(0.22, 'lowpass', 420, 1.0, 0.16, 0.8); tone('square', 180, 90, 0.16, 0.08); } },
     slide() { if (ctx) { noise(0.45, 'bandpass', 900, 0.8, 0.14, 1.3); tone('sine', 260, 120, 0.25, 0.07); } },
+    climb() { if (ctx) { noise(0.2, 'bandpass', 620, 1.1, 0.13, 1.0); tone('sine', 200, 340, 0.16, 0.08); } },
     levelUp() { if (ctx) { tone('triangle', 520, 780, 0.16, 0.14); setTimeout(() => tone('triangle', 780, 1040, 0.2, 0.13), 120); } },
     buy() { if (ctx) { tone('sine', 880, 660, 0.1, 0.12); } }
   };
   return api;
 })();
 
-/* ---------------- background music (procedural) ---------------- */
+/* ---------------- background music (procedural, changes with the wave) ---------------- */
 const Music = (function () {
-  let ctx = null, out = null, timer = null, step = 0, playing = false;
-  const BASS = [0, 0, 3, 0, 5, 3, 0, -2];
+  let ctx = null, out = null, timer = null, step = 0, playing = false, level = 0, boss = false, iv = 460;
+  const BASS = [0, 0, 3, 0, 5, 3, 0, -2];        // calm, early waves
+  const BASS_MID = [0, 3, 5, 3, 7, 5, 3, 0];     // wave 5+
+  const BASS_HOT = [0, 5, 7, 5, 10, 7, 5, 3];    // wave 10+
+  const BASS_BOSS = [0, 1, 5, 1, 6, 5, 1, 0];    // boss waves
   function note(freq, dur, type, gain, when) {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
@@ -159,25 +163,33 @@ const Music = (function () {
     o.connect(g); g.connect(out);
     o.start(when); o.stop(when + dur + 0.02);
   }
+  function kick(when, gain) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(120, when);
+    o.frequency.exponentialRampToValueAtTime(45, when + 0.12);
+    g.gain.setValueAtTime(gain, when);
+    g.gain.exponentialRampToValueAtTime(0.0008, when + 0.16);
+    o.connect(g); g.connect(out); o.start(when); o.stop(when + 0.18);
+  }
   function tick() {
     if (!ctx || !playing) return;
     const now = ctx.currentTime + 0.02;
-    const root = 55;
-    const semi = BASS[step % BASS.length];
+    const root = boss ? 49 : 55;
+    const scale = boss ? BASS_BOSS : (level >= 10 ? BASS_HOT : level >= 5 ? BASS_MID : BASS);
+    const semi = scale[step % scale.length];
     const f = root * Math.pow(2, semi / 12);
-    note(f, 0.42, 'triangle', 0.12, now);
+    const loud = boss ? 0.16 : 0.1 + Math.min(0.05, level * 0.006);
+    note(f, 0.42, 'triangle', loud, now);
     if (step % 4 === 0) note(f * 2, 0.2, 'sine', 0.05, now);
     if (step % 8 === 4) note(f * 3, 0.5, 'sine', 0.035, now);
-    if (step % 2 === 0) {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = 'sine'; o.frequency.setValueAtTime(120, now);
-      o.frequency.exponentialRampToValueAtTime(45, now + 0.12);
-      g.gain.setValueAtTime(0.16, now);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
-      o.connect(g); g.connect(out); o.start(now); o.stop(now + 0.18);
-    }
+    if (boss || level >= 3) kick(now, boss ? 0.2 : 0.15);          // drums kick in from wave 3
+    if (boss && step % 2 === 1) kick(now, 0.1);                    // double-time for the boss
+    if (level >= 7 && step % 4 === 2) note(f * 4, 0.12, 'square', 0.03, now);
+    if (level >= 12 && step % 2 === 0) note(f * 6, 0.08, 'triangle', 0.02, now);
     step++;
   }
+  function speed() { return boss ? 290 : Math.max(300, 470 - Math.min(170, level * 18)); }
+  function retime() { iv = speed(); if (timer) { clearInterval(timer); timer = setInterval(tick, iv); } }
   function start() {
     if (playing) return;
     const a = Sfx.audio();
@@ -188,13 +200,17 @@ const Music = (function () {
     out.connect(a.master);
     playing = true;
     step = 0;
-    timer = setInterval(tick, 460);
+    iv = speed();
+    timer = setInterval(tick, iv);
   }
   function stop() {
     playing = false;
     if (timer) { clearInterval(timer); timer = null; }
   }
-  return { start: start, stop: stop, isPlaying: () => playing };
+  function setLevel(n) { level = Math.max(0, n | 0); retime(); }
+  function setBoss(b) { boss = !!b; retime(); }
+  return { start: start, stop: stop, setLevel: setLevel, setBoss: setBoss,
+    isPlaying: () => playing, level: () => level, tempo: () => iv, boss: () => boss };
 })();
 
 function announce(text) {
@@ -338,7 +354,8 @@ const pickups = [];
 let scene, camera, renderer, clock;
 
 function addCollider(cx, cz, w, d, h) {
-  colliders.push({ x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, h: h });
+  // low props (crates, beds, the raised platform) can be climbed onto and stood on
+  colliders.push({ x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, h: h, top: h >= 0.35 && h <= 1.8 });
 }
 function solidBox(w, h, d, material, x, y, z, collide) {
   const m = boxMesh(w, h, d, material, x, y, z);
@@ -922,6 +939,7 @@ const player = {
   hp: 100, maxHp: 100, armor: 0, maxArmor: 100, grenades: 3, maxGrenades: 6, alive: true, invuln: 0,
   stamina: 100, maxStamina: 100, y: 0, vy: 0, grounded: true, dashT: 0, dashCd: 0, dmgMul: 1, reloadMul: 1,
   slideT: 0, slideCd: 0, slideDir: { x: 0, z: 1 }, slideDrop: 0, jumpMul: 1, slideMul: 1,
+  mantleT: 0, mantleCd: 0, mantleDur: 0.34, mantleFrom: null, mantleTo: null,
   walkPhase: 0, bob: 0, recoilT: 0,
   weapon: 0, unlocked: [true, false, false, false, false, false, false, false],
   speedWalk: 4.1, speedRun: 6.3
@@ -1961,6 +1979,8 @@ function startWave(n) {
   game.waveActive = true;
   game.spawnQueue = buildWaveQueue(n);
   game.spawnTimer = 0.4;
+  Music.setLevel(n);
+  Music.setBoss(game.spawnQueue.indexOf('boss') >= 0);
   game.hudDirty = true;
   Sfx.wave();
   // each wave rolls a time of day and a weather
@@ -2037,12 +2057,18 @@ function updateWaves(dt) {
 /* ============================================================
    MOVEMENT / COLLISION / CAMERA
    ============================================================ */
-function groundHeightAt(x, z) {
+function groundHeightAt(x, z, y) {
   let h = 0;
   for (let i = 0; i < colliders.length; i++) {
     const b = colliders[i];
-    if (b.off || b.ramp === undefined) continue;
-    if (x > b.x1 - 0.15 && x < b.x2 + 0.15 && z > b.z1 - 0.15 && z < b.z2 + 0.15 && b.ramp > h) h = b.ramp;
+    if (b.off) continue;
+    let top;
+    if (b.ramp !== undefined) top = b.ramp;          // ramps, roofs, stairs
+    else if (b.top) {
+      top = b.h;                                     // climbable low prop
+      if (y !== undefined && y < top - 0.22) continue; // standing beside it, not on it
+    } else continue;
+    if (top > h && x > b.x1 - 0.15 && x < b.x2 + 0.15 && z > b.z1 - 0.15 && z < b.z2 + 0.15) h = top;
   }
   return h;
 }
@@ -2128,13 +2154,81 @@ function doDash() {
   Sfx.dash();
 }
 
+/* ---------------- climb / mantle: pull yourself onto low ledges ---------------- */
+function blockedAbove(x, z, top) {
+  for (let i = 0; i < colliders.length; i++) {
+    const b = colliders[i];
+    if (b.off || b.noPush) continue;
+    if (b.h <= top + 0.35) continue;
+    if (x > b.x1 - 0.1 && x < b.x2 + 0.1 && z > b.z1 - 0.1 && z < b.z2 + 0.1) return true;
+  }
+  return false;
+}
+function findMantleTarget() {
+  const p = player;
+  const ix = input.move.x, iy = input.move.y;
+  const m = Math.hypot(ix, iy);
+  if (m < 0.25) return null;
+  const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+  const rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
+  const dx = (fx * iy + rx * ix) / m, dz = (fz * iy + rz * ix) / m;   // where the player is pushing
+  for (let i = 0; i < colliders.length; i++) {
+    const b = colliders[i];
+    if (b.off || b.noPush || !b.top) continue;
+    const top = b.h;
+    if (top < p.y + 0.35 || top > p.y + 1.75) continue;               // must be a reachable lip
+    const cx = clamp(p.pos.x, b.x1, b.x2), cz = clamp(p.pos.z, b.z1, b.z2);
+    const ddx = cx - p.pos.x, ddz = cz - p.pos.z, d = Math.hypot(ddx, ddz);
+    if (d > p.radius + 0.5) continue;                                 // must be touching it
+    const nx = d > 1e-4 ? ddx / d : dx, nz = d > 1e-4 ? ddz / d : dz;
+    if (nx * dx + nz * dz < 0.4) continue;                            // must push toward it
+    const inset = Math.min(p.radius + 0.1, Math.max(0.14, (b.x2 - b.x1) / 2 - 0.05), Math.max(0.14, (b.z2 - b.z1) / 2 - 0.05));
+    const tx = cx + nx * inset, tz = cz + nz * inset;
+    if (blockedAbove(tx, tz, top)) continue;                          // no room to stand
+    return { x: tx, z: tz, y: top };
+  }
+  return null;
+}
+function startMantle(t) {
+  const p = player;
+  p.mantleDur = 0.34;
+  p.mantleT = p.mantleDur;
+  p.mantleFrom = { x: p.pos.x, y: p.y, z: p.pos.z };
+  p.mantleTo = t;
+  p.mantleCd = 0.45;
+  p.vy = 0;
+  p.grounded = false;
+  p.slideT = 0;
+  p.invuln = Math.max(p.invuln, 0.15);
+  game.hudDirty = true;
+  Sfx.climb();
+}
+
 function updatePlayer(dt) {
   const p = player;
   p.invuln = Math.max(0, p.invuln - dt);
   if (!p.alive) return;
 
+  // climb in progress: slide the body up and onto the ledge, ignoring input
+  if (p.mantleT > 0) {
+    p.mantleT -= dt;
+    const k = clamp(1 - p.mantleT / p.mantleDur, 0, 1);
+    const e = k * k * (3 - 2 * k);
+    p.pos.x = lerp(p.mantleFrom.x, p.mantleTo.x, e);
+    p.pos.z = lerp(p.mantleFrom.z, p.mantleTo.z, e);
+    p.y = lerp(p.mantleFrom.y, p.mantleTo.y, Math.min(1, e * 1.35));
+    p.vy = 0;
+    p.group.position.set(p.pos.x, p.y, p.pos.z);
+    p.parts.armL.rotation.x = -2.3 + e * 1.3;   // both hands reach up, then push down
+    p.parts.armR.rotation.x = -2.3 + e * 1.3;
+    p.parts.legL.rotation.x = -0.5 + e * 0.5;
+    p.parts.legR.rotation.x = -0.3 + e * 0.3;
+    if (p.mantleT <= 0) { p.mantleT = 0; p.y = p.mantleTo.y; p.grounded = true; }
+    return;
+  }
+
   // vertical: ground height (ramps and roofs) plus jumping
-  const gh = groundHeightAt(p.pos.x, p.pos.z);
+  const gh = groundHeightAt(p.pos.x, p.pos.z, p.y);
   if (!p.grounded) {
     p.vy -= 15 * dt;
     p.y += p.vy * dt;
@@ -2147,6 +2241,7 @@ function updatePlayer(dt) {
   if (p.dashCd > 0) p.dashCd -= dt;
   if (p.dashT > 0) p.dashT -= dt;
   if (p.slideCd > 0) p.slideCd -= dt;
+  if (p.mantleCd > 0) p.mantleCd -= dt;
   if (p.slideT > 0) p.slideT -= dt;
   p.slideDrop = lerp(p.slideDrop, p.slideT > 0 ? 0.62 : 0, Math.min(1, dt * 12));
 
@@ -2183,6 +2278,16 @@ function updatePlayer(dt) {
     vx = p.slideDir.x * ssp;
     vz = p.slideDir.z * ssp;
   }
+  // climb: walk or jump into a low ledge and pull yourself up
+  if (p.mantleT <= 0 && p.mantleCd <= 0 && p.slideT <= 0 && p.dashT <= 0 && moving) {
+    const mt = findMantleTarget();
+    if (mt && !(p.grounded && p.stamina < 8)) {
+      if (p.grounded) p.stamina = Math.max(0, p.stamina - 10);
+      startMantle(mt);
+      return;
+    }
+  }
+
   p.pos.x += vx * dt;
   p.pos.z += vz * dt;
   resolveCollisions(p.pos, p.radius, p.y > 0.85 ? 1.05 : 0, p.y);
@@ -2557,7 +2662,7 @@ function updateZombies(dt) {
       z.stagger.multiplyScalar(Math.max(0, 1 - dt * 6));
       if (!T2.ghost) resolveCollisions(g.position, z.radius);
       z.phase += dt * (2.4 + spd * 0.9);
-    } else if (p.alive && dist <= stopDist && p.y < 1.0 && !T2.ranged && !T2.boom) {
+    } else if (p.alive && dist <= stopDist && p.y < 1.9 && !T2.ranged && !T2.boom) {
       if (z.attackCd <= 0) {
         z.attackCd = z.enraged ? 0.85 : 1.15;
         lunge = 1;
@@ -3223,7 +3328,8 @@ function loadStore() {
 }
 function saveStore() { try { localStorage.setItem('zombie3d_stats', JSON.stringify(STORE)); } catch (e) { } }
 
-const BEST_W = { pistol: 0, smg: 0, shotgun: 0 };
+const BEST_W = {};
+WEAPONS.forEach((w) => { BEST_W[w.id] = 0; });   // best kills in one run, every weapon
 function loadBestW() {
   try {
     const o = JSON.parse(localStorage.getItem('zombie3d_bestw') || '{}') || {};
@@ -3738,6 +3844,7 @@ function resetGame() {
   player.jumpMul = 1 + 0.08 * (pm.jump || 0);
   player.slideMul = 1 + 0.10 * (pm.slide || 0);
   player.slideT = 0; player.slideCd = 0; player.slideDrop = 0;
+  player.mantleT = 0; player.mantleCd = 0; player.mantleFrom = null; player.mantleTo = null;
   player.y = 0; player.vy = 0; player.grounded = true; player.dashT = 0; player.dashCd = 0;
   player.stamina = player.maxStamina;
   player.armor = 0;
@@ -3758,9 +3865,10 @@ function resetGame() {
   game.lastPunch = 0; game.lastMelee = 0;
   if (viewmodel) viewmodel.kick = 0;
   game.score = 0; game.kills = 0; game.wave = 0; game.waveActive = false;
-  game.shots = 0; game.hits = 0; game.weaponKills = [0, 0, 0]; game.streakBest = 0; game.killStreak = 0;
+  game.shots = 0; game.hits = 0; game.weaponKills = []; game.streakBest = 0; game.killStreak = 0;
   game.credits = 0; UP_COUNTS = {}; hideUpgrades();
   game.startT = game.time;
+  Music.setLevel(0); Music.setBoss(false);
   clearDamageNumbers();
   clearAcids();
   for (let i = 0; i < healthBars.length; i++) removeBar(healthBars[i]);
@@ -4107,7 +4215,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v24-slide';
+  window.__version = 'v25-climb-music';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -4122,6 +4230,14 @@ function init() {
     switch: switchWeapon, unlockAll: () => { player.unlocked = WEAPONS.map(() => true); },
     nade: throwGrenade, nades: () => grenades.length,
     jump: doJump, dash: doDash, slide: doSlide, pl: () => player,
+    climb: () => findMantleTarget(),
+    doMantle: () => { const t = findMantleTarget(); if (t) startMantle(t); return t; },
+    ground: (x, z, y) => groundHeightAt(x, z, y),
+    musicState: () => ({ level: Music.level(), tempo: Music.tempo(), boss: Music.boss() }),
+    cols: () => colliders.map((b) => ({ x1: +b.x1.toFixed(2), z1: +b.z1.toFixed(2), x2: +b.x2.toFixed(2), z2: +b.z2.toFixed(2), h: +b.h.toFixed(2), off: !!b.off, np: !!b.noPush, top: !!b.top, ramp: b.ramp === undefined ? null : +b.ramp.toFixed(2) })),
+    blocked: (x, z, top) => blockedAbove(x, z, top),
+    tops: () => colliders.filter((b) => b.top && !b.off).map((b) => ({ x1: +b.x1.toFixed(2), z1: +b.z1.toFixed(2), x2: +b.x2.toFixed(2), z2: +b.z2.toFixed(2), h: +b.h.toFixed(2) })),
+    setMusic: (n, b) => { Music.setLevel(n); Music.setBoss(!!b); return { level: Music.level(), tempo: Music.tempo(), boss: Music.boss() }; },
     zt: (t, x, z) => createZombie(t, x, z, 1, 1), zlist: () => zombies, acids: () => acids.length, bars: () => healthBars.length,
     dmgZ: damageZombie, los: (a, b) => hasLineOfSight(a, b), queue: (n) => buildWaveQueue(n),
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateZombies(dt); updateAcids(dt); updateHealthBars(); updateBossBar(); } },
