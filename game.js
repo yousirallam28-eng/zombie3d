@@ -491,6 +491,35 @@ function updateEnvironment(dt) {
   }
 }
 
+let worldGroup = null;
+function rebuildWorld() {
+  // drop the old map completely (meshes, colliders, doors, barrels, lamps)
+  if (worldGroup) {
+    scene.remove(worldGroup);
+    worldGroup.traverse((o) => {
+      if (o.geometry && o.geometry.dispose) { try { o.geometry.dispose(); } catch (e) { } }
+      if (o.material) {
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        ms.forEach((m) => { if (m && m.dispose) { try { m.dispose(); } catch (e) { } } });
+      }
+    });
+  }
+  worldGroup = new THREE.Group();
+  scene.add(worldGroup);
+  colliders.length = 0;
+  barrels.length = 0;
+  doors.length = 0;
+  ENV.lamps.length = 0;
+  const realScene = scene;
+  scene = worldGroup;            // every builder adds into the group
+  try { buildWorld(); } finally { scene = realScene; }
+  // the player may be standing where a wall is now (init builds the world before the player mesh)
+  if (player && player.pos && player.pos.set) player.pos.set(0, 0, 0);
+  if (player) { player.y = 0; player.vy = 0; player.grounded = true; }
+  if (player && player.group) player.group.position.set(0, 0, 0);
+  return worldGroup;
+}
+
 function buildWorld() {
   MAP_ID = (CFG.map && MAPS[CFG.map]) ? CFG.map : 'city';
   const M = {
@@ -673,6 +702,40 @@ function buildWorld() {
   sandbags(-6.6, -3, 0);
   sandbags(7.6, 20, 0);
   sandbags(-13, 22, Math.PI / 2);
+
+  /* ---- warehouse with a ramp up to the roof (high ground) ---- */
+  (function warehouse() {
+    const wx = 17, wz = -17, ww = 12, wd = 10, wh = 3.4;
+    solidBox(ww, wh, wd, M.wallDark, wx, wh / 2, wz, true);
+    // roof slab you can stand on
+    const roof = boxMesh(ww + 0.8, 0.3, wd + 0.8, M.concrete, wx, wh + 0.15, wz);
+    scene.add(roof);
+    colliders.push({ x1: wx - ww / 2 - 0.4, z1: wz - wd / 2 - 0.4, x2: wx + ww / 2 + 0.4, z2: wz + wd / 2 + 0.4, h: wh + 0.3, ramp: wh + 0.3, noPush: true });
+    // low parapet
+    const parM = M.wall;
+    boxMesh(ww + 0.8, 0.9, 0.25, parM, wx, wh + 0.75, wz - wd / 2 - 0.3);
+    boxMesh(ww + 0.8, 0.9, 0.25, parM, wx, wh + 0.75, wz + wd / 2 + 0.3);
+    boxMesh(0.25, 0.9, wd + 0.8, parM, wx + ww / 2 + 0.3, wh + 0.75, wz);
+    // a crate up top for cover
+    solidBox(1.2, 1.0, 1.2, M.wood, wx - 3.5, wh + 0.8, wz + 2.4, false);
+    colliders.push({ x1: wx - 4.1, z1: wz + 1.8, x2: wx - 2.9, z2: wz + 3.0, h: wh + 1.3, ramp: wh + 1.3, noPush: true });
+    // ramp: 9 steps climbing the west side
+    const steps = 9, sh = (wh + 0.3) / steps, sd = 0.85;
+    for (let i = 0; i < steps; i++) {
+      const sy = sh * (i + 1);
+      const sx = wx - ww / 2 - 0.4 - (steps - i) * sd;
+      boxMesh(sd + 0.05, sy, 2.6, M.concrete, sx, sy / 2, wz);
+      colliders.push({ x1: sx - sd / 2, z1: wz - 1.3, x2: sx + sd / 2, z2: wz + 1.3, h: sy, ramp: sy, noPush: true });
+    }
+    // handrail + a light on the roof
+    const railM = M.metal;
+    boxMesh(steps * sd, 0.08, 0.08, railM, wx - ww / 2 - 0.4 - (steps * sd) / 2, wh * 0.6, wz + 1.35);
+    const rl = new THREE.PointLight(0xffd8a8, 14, 16, 2);
+    rl.position.set(wx, wh + 2.2, wz);
+    scene.add(rl);
+    ENV.lamps.push(rl);
+    propShadow(wx, wz, 9);
+  })();
   }
   if (MAP_ID === 'hospital') buildHospital(M);
   if (MAP_ID === 'metro') buildMetro(M);
@@ -1868,10 +1931,21 @@ function updateWaves(dt) {
 /* ============================================================
    MOVEMENT / COLLISION / CAMERA
    ============================================================ */
-function resolveCollisions(pos, radius, skipBelow) {
+function groundHeightAt(x, z) {
+  let h = 0;
   for (let i = 0; i < colliders.length; i++) {
     const b = colliders[i];
-    if (b.off) continue;
+    if (b.off || b.ramp === undefined) continue;
+    if (x > b.x1 - 0.15 && x < b.x2 + 0.15 && z > b.z1 - 0.15 && z < b.z2 + 0.15 && b.ramp > h) h = b.ramp;
+  }
+  return h;
+}
+
+function resolveCollisions(pos, radius, skipBelow, feetY) {
+  for (let i = 0; i < colliders.length; i++) {
+    const b = colliders[i];
+    if (b.off || b.noPush) continue;
+    if (feetY !== undefined && feetY > 0 && b.h && feetY >= b.h - 0.18) continue;
     if (skipBelow && b.h && b.h < skipBelow) continue;
     const cx = clamp(pos.x, b.x1, b.x2);
     const cz = clamp(pos.z, b.z1, b.z2);
@@ -1935,11 +2009,16 @@ function updatePlayer(dt) {
   p.invuln = Math.max(0, p.invuln - dt);
   if (!p.alive) return;
 
-  // vertical (jump)
+  // vertical: ground height (ramps and roofs) plus jumping
+  const gh = groundHeightAt(p.pos.x, p.pos.z);
   if (!p.grounded) {
     p.vy -= 15 * dt;
     p.y += p.vy * dt;
-    if (p.y <= 0) { p.y = 0; p.vy = 0; p.grounded = true; }
+    if (p.y <= gh) { p.y = gh; p.vy = 0; p.grounded = true; }
+  } else if (p.y > gh + 0.02) {
+    p.grounded = false; p.vy = 0;          // walked off an edge
+  } else {
+    p.y = gh;                              // walked up a step / ramp
   }
   if (p.dashCd > 0) p.dashCd -= dt;
   if (p.dashT > 0) p.dashT -= dt;
@@ -1975,7 +2054,7 @@ function updatePlayer(dt) {
   }
   p.pos.x += vx * dt;
   p.pos.z += vz * dt;
-  resolveCollisions(p.pos, p.radius, p.y > 0.85 ? 1.05 : 0);
+  resolveCollisions(p.pos, p.radius, p.y > 0.85 ? 1.05 : 0, p.y);
   p.group.position.set(p.pos.x, p.y, p.pos.z);
 
   // facing: aim direction while shooting, movement direction otherwise
@@ -2026,7 +2105,7 @@ function updateCamera(dt) {
   if (camMode === 'fp') {
     const moving = Math.min(1, Math.hypot(input.move.x, input.move.y));
     const bob = Math.sin(player.walkPhase * 2) * 0.016 * moving;
-    const eye = new THREE.Vector3(player.pos.x, 1.62 + player.group.position.y * 0.6 + bob, player.pos.z);
+    const eye = new THREE.Vector3(player.pos.x, 1.62 + player.y + bob, player.pos.z);
     const cp0 = Math.cos(camPitch), sp0 = Math.sin(camPitch);
     const f = new THREE.Vector3(Math.sin(camYaw) * cp0, sp0, Math.cos(camYaw) * cp0);
     if (game.shake > 0.001) {
@@ -2040,7 +2119,7 @@ function updateCamera(dt) {
   }
 
   // ---------- third person ----------
-  const target = new THREE.Vector3(player.pos.x, 1.68 + player.group.position.y * 0.5, player.pos.z);
+  const target = new THREE.Vector3(player.pos.x, 1.68 + player.y, player.pos.z);
   const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
   const fwd = new THREE.Vector3(Math.sin(camYaw) * cp, sp, Math.cos(camYaw) * cp);
 
@@ -2347,7 +2426,7 @@ function updateZombies(dt) {
       z.stagger.multiplyScalar(Math.max(0, 1 - dt * 6));
       if (!T2.ghost) resolveCollisions(g.position, z.radius);
       z.phase += dt * (2.4 + spd * 0.9);
-    } else if (p.alive && dist <= stopDist && !T2.ranged && !T2.boom) {
+    } else if (p.alive && dist <= stopDist && p.y < 1.0 && !T2.ranged && !T2.boom) {
       if (z.attackCd <= 0) {
         z.attackCd = z.enraged ? 0.85 : 1.15;
         lunge = 1;
@@ -3079,7 +3158,9 @@ function setupSettings() {
   document.querySelectorAll('.segbtn[data-map]').forEach((b) => b.addEventListener('click', () => {
     if (CFG.map === b.dataset.map) return;
     CFG.map = b.dataset.map; saveCfg();
-    location.reload();
+    rebuildWorld();
+    applyMapPick();
+    showToast('الخريطة: ' + (MAPS[CFG.map] || 'الشارع'));
   }));
   document.querySelectorAll('.segbtn[data-ch]').forEach((b) => b.addEventListener('click', () => {
     CFG.character = b.dataset.ch; saveCfg(); applyCharacter();
@@ -3608,7 +3689,7 @@ function init() {
   loadCfg();          // the map choice comes from storage, so load it before building the world
   buildTextures();
   buildGeometry();
-  buildWorld();
+  rebuildWorld();
   tracers = makeTracers();
   muzzle = makeMuzzle();
   scene.add(particles.points);
@@ -3640,7 +3721,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v19-maps';
+  window.__version = 'v20-roofs';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -3658,6 +3739,7 @@ function init() {
     zt: (t, x, z) => createZombie(t, x, z, 1, 1), zlist: () => zombies, acids: () => acids.length, bars: () => healthBars.length,
     dmgZ: damageZombie, los: (a, b) => hasLineOfSight(a, b), queue: (n) => buildWaveQueue(n),
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateZombies(dt); updateAcids(dt); updateHealthBars(); updateBossBar(); } },
+    stepP: (dt, n) => { for (let i = 0; i < (n || 1); i++) updatePlayer(dt); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2), +player.y.toFixed(2)]; },
     env: ENV, doors: () => doors, door: toggleNearestDoor, collide: () => { resolveCollisions(player.pos, player.radius); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2)]; }, barrels: () => barrels, setEnv: setEnvironment, stepE: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateBarrelsAndDoors(dt); updateEnvironment(dt); } },
     up: () => { showUpgrades(); return upChoices.map((u) => u.id); }, buy: (id) => { const u = UPGRADES.filter((q) => q.id === id)[0]; if (u) buyUpgrade(u); },
     fov: () => Math.round(camera.fov), wpn: () => curWeapon().id, punch: punch,
