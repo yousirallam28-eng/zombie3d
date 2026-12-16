@@ -363,6 +363,21 @@ function solidBox(w, h, d, material, x, y, z, collide) {
   if (collide !== false) addCollider(x, z, w, d, h);
   return m;
 }
+// v27: the same climbable lane the street map has, so every map lets you practise climbing
+function climbLane(M) {
+  const wood = (M && M.wood) ? M.wood : mat(0x6b4f33);
+  const crate = (x, z, sz) => {
+    const m = solidBox(sz, sz, sz, wood, x, sz / 2, z, true);
+    m.rotation.y = rnd(-0.35, 0.35);
+    propShadow(x, z, sz * 1.5);
+  };
+  crate(1.7, 0.8, 0.75);
+  crate(-2.4, 3.4, 0.9);
+  crate(2.2, 6.0, 1.1);
+  crate(0.2, 8.6, 1.25);
+  solidBox(5.2, 0.75, 0.8, (M && M.sand) ? M.sand : mat(0x8a7a55), 0, 0.375, 12.5, true);
+}
+
 function propShadow(x, z, size) {
   const s = blobShadow(size, 0.025);
   s.position.set(x, 0.025, z);
@@ -842,6 +857,7 @@ function buildWorld() {
   }
   if (MAP_ID === 'hospital') buildHospital(M);
   if (MAP_ID === 'metro') buildMetro(M);
+  if (MAP_ID !== 'city') climbLane(M);   // v27: climbables in every map
 
   /* ---- explosive barrels ---- */
   function barrel(x, z, explosive, burning) {
@@ -3358,7 +3374,10 @@ let FX_MUL = 1;
 function applyCfg() {
   Sfx.setVolume(CFG.vol);
   setSens(CFG.sens);
-  FX_MUL = CFG.quality === 'low' ? 0.45 : 1;
+  const saver = CFG.quality === 'low';
+  FX_MUL = saver ? 0.45 : 1;
+  document.body.classList.toggle('saver', saver);
+  if (ENV && ENV.rain) ENV.rain.visible = !saver;   // no rain in battery mode
   document.body.classList.toggle('btn-big', CFG.btnSize === 'big');
   document.body.classList.toggle('hand-left', CFG.hand === 'left');
   if (renderer) {
@@ -4200,9 +4219,16 @@ let menuT = 0;
 let fps = 0, fpsAcc = 0, fpsFrames = 0;
 let qualityChecked = 0, qualityLevel = 1;
 
+let saverAcc = 0;
 function tick() {
   requestAnimationFrame(tick);
   const raw = clock.getDelta();
+  // battery saver: cap the game at ~30 frames a second
+  if (CFG.quality === 'low') {
+    saverAcc += raw;
+    if (saverAcc < 1 / 31) return;
+    saverAcc = 0;
+  }
   const dt = Math.min(0.05, raw);
   game.time += dt;
   fpsAcc += raw; fpsFrames++;
@@ -4392,6 +4418,18 @@ function init() {
   scene.add(camera);
   buildViewmodel();
   loadCfg(); loadStore(); loadBestW(); loadTop(); loadAch(); loadProg();
+  // battery saver turns itself on when the phone is low and not charging
+  try {
+    if (navigator.getBattery) {
+      navigator.getBattery().then((bat) => {
+        if (bat && !bat.charging && bat.level <= 0.2 && CFG.quality !== 'low') {
+          CFG.quality = 'low';
+          applyCfg(); saveCfg();
+          showToast('وضع الموفّر اشتغل لوحده — البطارية قليلة');
+        }
+      }).catch(() => { });
+    }
+  } catch (e) { }
   cacheHud();
   setupInput();
   setupScreens();
@@ -4406,7 +4444,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v26-buttons';
+  window.__version = 'v27-saver';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -4425,6 +4463,9 @@ function init() {
     doMantle: () => { const t = findMantleTarget(); if (t) startMantle(t); return t; },
     ground: (x, z, y) => groundHeightAt(x, z, y),
     musicState: () => ({ level: Music.level(), tempo: Music.tempo(), boss: Music.boss() }),
+    saver: () => ({ quality: CFG.quality, fx: FX_MUL, rain: ENV.rain ? ENV.rain.visible : null, body: document.body.classList.contains('saver'), frame: renderer.info.render.frame }),
+    setQuality: (q) => { CFG.quality = q === 'low' ? 'low' : 'high'; applyCfg(); saveCfg(); return CFG.quality; },
+    setMap: (id) => { CFG.map = id; saveCfg(); rebuildWorld(); return MAP_ID; },
     btnLayout: () => BTN_LAYOUT,
     btnEdit: () => ({ on: BTN_EDIT, sel: btnSel }),
     openBtnEditor: openBtnEditor, closeBtnEditor: closeBtnEditor, resetBtnLayout: resetBtnLayout,
