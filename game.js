@@ -1677,6 +1677,10 @@ function killZombie(z, headshot) {
   game.score += z.score + (headshot ? 5 : 0);
   game.credits += 2;
   addXP(Math.max(2, Math.round(z.score / 2)));
+  bumpDaily('kill', 1);
+  if (headshot) bumpDaily('head', 1);
+  if (z.type === 'boss') bumpDaily('boss', 1);
+  if (game.card && game.card.id === 'vampire') player.hp = Math.min(player.maxHp, player.hp + 3);
   const gp = z.group.position;
   particles.burst(new THREE.Vector3(gp.x, gp.y + 1.1 * z.scale, gp.z), 18,
     { color: BLOOD, speed: 3.2, size: 0.13, life: 0.9, up: 1.4, gravity: 11 });
@@ -1921,6 +1925,7 @@ function updateWaves(dt) {
       game.score += 60 * game.wave;
       game.credits += 25;
       addXP(20 + 10 * game.wave);
+      bumpDaily('wave', 1);
       player.grenades = Math.min(player.maxGrenades, player.grenades + 1);
       showUpgrades();
       showBanner('خلصت الموجة ' + game.wave, '+' + (60 * game.wave) + ' نقطة');
@@ -2953,6 +2958,124 @@ function renderShop() {
     list.appendChild(row);
   });
 }
+const CARDS = [
+  { id: 'fast', name: 'نيران سريعة', desc: 'تلقيم أسرع 25%', apply: () => { player.reloadMul *= 0.75; } },
+  { id: 'power', name: 'ضربة قوية', desc: 'ضرر +18%', apply: () => { player.dmgMul *= 1.18; } },
+  { id: 'tough', name: 'جسم صلب', desc: 'صحة +25', apply: () => { player.maxHp += 25; player.hp = player.maxHp; } },
+  { id: 'light', name: 'خطوة خفيفة', desc: 'سرعة +12%', apply: () => { player.speedWalk *= 1.12; player.speedRun *= 1.12; } },
+  { id: 'pocket', name: 'جيب واسع', desc: 'قنابل +2', apply: () => { player.maxGrenades += 2; player.grenades = player.maxGrenades; } },
+  { id: 'vest', name: 'درع إضافي', desc: 'تبدأ بسترة كاملة', apply: () => { player.armor = player.maxArmor; } },
+  { id: 'energy', name: 'طاقة زيادة', desc: 'طاقة الجري +40%', apply: () => { player.maxStamina *= 1.4; player.stamina = player.maxStamina; } },
+  { id: 'vampire', name: 'مصّاص', desc: 'كل قتيل يرجّعلك 3 صحة', apply: () => { } }
+];
+let cardOffers = [];
+function rollCards() {
+  const pool = CARDS.slice();
+  cardOffers = [];
+  for (let i = 0; i < 3 && pool.length; i++) cardOffers.push(pool.splice((Math.random() * pool.length) | 0, 1)[0]);
+}
+function showCards() {
+  const scr = $('cardScreen'), list = $('cardList');
+  if (!scr || !list) { startGame(); return; }
+  rollCards();
+  list.innerHTML = '';
+  cardOffers.forEach((c) => {
+    const b = document.createElement('button');
+    b.className = 'btn ghost';
+    b.style.cssText = 'width:100%;text-align:right;padding:14px';
+    b.innerHTML = '<b>' + c.name + '</b><div style="opacity:.7;font-size:13px;margin-top:4px">' + c.desc + '</div>';
+    b.addEventListener('click', () => {
+      game.card = c;
+      scr.classList.add('hidden');
+      startGame();
+    });
+    list.appendChild(b);
+  });
+  scr.classList.remove('hidden');
+}
+function applyCard() {
+  if (game.card && game.card.apply) game.card.apply();
+}
+
+/* ---------------- daily challenges ---------------- */
+const DAILY_POOL = [
+  { id: 'kills', ev: 'kill', base: 30, step: 6, text: (t) => 'اقتل ' + t + ' زومبي' },
+  { id: 'wave', ev: 'wave', base: 4, step: 1, text: (t) => 'اوصل للموجة ' + t },
+  { id: 'heads', ev: 'head', base: 10, step: 2, text: (t) => 'ضربات رأس ' + t },
+  { id: 'boss', ev: 'boss', base: 1, step: 0, text: (t) => 'اقتل ' + t + ' زعيم' },
+  { id: 'nade', ev: 'nade', base: 5, step: 1, text: (t) => 'ارمي ' + t + ' قنابل' }
+];
+const DAILY = { date: '', items: [] };
+function todayKey() {
+  const d = new Date();
+  return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+function loadDaily() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('zombie3d_daily') || 'null'); } catch (e) { }
+  const key = todayKey();
+  if (saved && saved.date === key && saved.items && saved.items.length) {
+    DAILY.date = saved.date; DAILY.items = saved.items;
+    return;
+  }
+  // new day: pick 3 challenges with a date-seeded shuffle
+  const seed = key.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+  const pool = DAILY_POOL.slice();
+  const picked = [];
+  for (let i = 0; i < 3 && pool.length; i++) {
+    const idx = (seed * (i + 3)) % pool.length;
+    const c = pool.splice(idx, 1)[0];
+    const target = c.base + c.step * ((seed + i) % 3);
+    picked.push({ id: c.id, ev: c.ev, target: Math.max(1, target), progress: 0, done: false, text: c.text(Math.max(1, target)) });
+  }
+  DAILY.date = key; DAILY.items = picked;
+  saveDaily();
+}
+function saveDaily() { try { localStorage.setItem('zombie3d_daily', JSON.stringify(DAILY)); } catch (e) { } }
+function bumpDaily(ev, n) {
+  if (!DAILY.items || !DAILY.items.length) return;
+  let changed = false;
+  DAILY.items.forEach((it) => {
+    if (it.done || it.ev !== ev) return;
+    it.progress = Math.min(it.target, it.progress + (n || 1));
+    if (it.progress >= it.target) {
+      it.done = true;
+      PROG.coins += 40;
+      showToast('تحدي اليوم خلص: +40 عملة');
+      Sfx.levelUp();
+      changed = true;
+    }
+    changed = true;
+  });
+  if (changed) { saveDaily(); saveProg(); renderDaily(); }
+}
+function renderDaily() {
+  const list = $('dailyList');
+  if (!list) return;
+  list.innerHTML = '';
+  DAILY.items.forEach((it) => {
+    const row = document.createElement('div');
+    row.className = 'wrow';
+    row.style.cssText = 'display:block;padding:10px 12px;text-align:right';
+    const pct = Math.round((it.progress / it.target) * 100);
+    row.innerHTML = '<b>' + it.text + '</b>' +
+      '<div style="height:6px;border-radius:4px;background:rgba(255,255,255,.14);margin:8px 0 4px;overflow:hidden">' +
+      '<div style="height:100%;width:' + pct + '%;background:' + (it.done ? '#5ee06a' : '#7ee0ff') + '"></div></div>' +
+      '<div style="font-size:12px;opacity:.75">' + it.progress + ' من ' + it.target + (it.done ? ' — خلص ✓' : '') + '</div>';
+    list.appendChild(row);
+  });
+  const sub = $('dailySub');
+  if (sub) sub.textContent = '3 تحديات بتتغيّر كل يوم — كل واحد بيدّي 40 عملة';
+}
+function setupDaily() {
+  const scr = $('dailyScreen');
+  if (!scr) return;
+  const open = () => { renderDaily(); scr.classList.remove('hidden'); };
+  const close = () => scr.classList.add('hidden');
+  const b = $('btnDailyStart'); if (b) b.addEventListener('click', open);
+  const back = $('btnDailyBack'); if (back) back.addEventListener('click', close);
+}
+
 function setupShop() {
   const scr = $('shopScreen');
   if (!scr) return;
@@ -3273,6 +3396,7 @@ function throwGrenade() {
   if (game.state !== 'playing' || !player.alive) return;
   if (player.grenades <= 0) { Sfx.empty(); showToast('مفيش قنابل'); return; }
   player.grenades--;
+  bumpDaily('nade', 1);
   if (!grenadeGeo) grenadeGeo = new THREE.SphereGeometry(0.14, 8, 6);
   if (!grenadeMat) grenadeMat = mat(0x39482c);
   const mesh = new THREE.Mesh(grenadeGeo, grenadeMat);
@@ -3473,6 +3597,7 @@ function resetGame() {
   player.y = 0; player.vy = 0; player.grounded = true; player.dashT = 0; player.dashCd = 0;
   player.stamina = player.maxStamina;
   player.armor = 0;
+  applyCard();
   player.grenades = 3;
   player.alive = true;
   for (let gi = grenades.length - 1; gi >= 0; gi--) { scene.remove(grenades[gi].mesh); grenades.splice(gi, 1); }
@@ -3696,10 +3821,10 @@ function onResize() {
 }
 
 function setupScreens() {
-  $('btnStart').addEventListener('click', startGame);
+  $('btnStart').addEventListener('click', showCards);
   $('btnResume').addEventListener('click', resumeGame);
   $('btnRestartPause').addEventListener('click', startGame);
-  $('btnAgain').addEventListener('click', startGame);
+  $('btnAgain').addEventListener('click', showCards);
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing') pauseGame(); });
@@ -3708,6 +3833,8 @@ function setupScreens() {
   });
   setupSettings();
   setupShop();
+  setupDaily();
+  loadDaily();
   let savedSens = 1;
   try { savedSens = parseFloat(localStorage.getItem('zombie3d_sens') || '1') || 1; } catch (e) { savedSens = 1; }
   setSens(savedSens);
@@ -3815,7 +3942,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v21-progression';
+  window.__version = 'v22-cards-daily';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -3833,7 +3960,7 @@ function init() {
     zt: (t, x, z) => createZombie(t, x, z, 1, 1), zlist: () => zombies, acids: () => acids.length, bars: () => healthBars.length,
     dmgZ: damageZombie, los: (a, b) => hasLineOfSight(a, b), queue: (n) => buildWaveQueue(n),
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateZombies(dt); updateAcids(dt); updateHealthBars(); updateBossBar(); } },
-    prog: () => PROG, addXP: addXP, shop: renderShop, stepP: (dt, n) => { for (let i = 0; i < (n || 1); i++) updatePlayer(dt); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2), +player.y.toFixed(2)]; },
+    prog: () => PROG, addXP: addXP, shop: renderShop, cards: () => cardOffers, showCards: showCards, daily: () => DAILY, bumpDaily: bumpDaily, stepP: (dt, n) => { for (let i = 0; i < (n || 1); i++) updatePlayer(dt); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2), +player.y.toFixed(2)]; },
     env: ENV, doors: () => doors, door: toggleNearestDoor, collide: () => { resolveCollisions(player.pos, player.radius); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2)]; }, barrels: () => barrels, setEnv: setEnvironment, stepE: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateBarrelsAndDoors(dt); updateEnvironment(dt); } },
     up: () => { showUpgrades(); return upChoices.map((u) => u.id); }, buy: (id) => { const u = UPGRADES.filter((q) => q.id === id)[0]; if (u) buyUpgrade(u); },
     fov: () => Math.round(camera.fov), wpn: () => curWeapon().id, punch: punch,

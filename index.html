@@ -422,9 +422,29 @@
         على آيفون (Safari): زرار المشاركة ⤴ → «إضافة إلى الشاشة الرئيسية».
       </div>
     </div>
+    <button class="btn ghost" id="btnDailyStart">تحديات اليوم</button>
     <button class="btn ghost" id="btnShopStart">المتجر والتطويرات</button>
     <button class="btn ghost" id="btnSettingsStart">الإعدادات والإنجازات</button>
     <div class="hint">الصوت شغّال. لو حابب تلعب من غير صوت، اكتم الموبايل.<br>أفضل تجربة على الموبايل بالعرض الأفقي.</div>
+  </div>
+</div>
+
+<!-- cards: pick one perk before the run -->
+<div class="screen hidden" id="cardScreen">
+  <div class="card">
+    <h1>اختار كارت</h1>
+    <p class="sub">كارت واحد بيشتغل معاك في الجلسة دي بس</p>
+    <div id="cardList" style="display:flex;flex-direction:column;gap:8px;margin:12px 0"></div>
+  </div>
+</div>
+
+<!-- daily challenges -->
+<div class="screen hidden" id="dailyScreen">
+  <div class="card">
+    <h1>تحديات اليوم</h1>
+    <p class="sub" id="dailySub">3 تحديات بتتغيّر كل يوم</p>
+    <div id="dailyList" style="display:flex;flex-direction:column;gap:8px;margin:12px 0"></div>
+    <button class="btn ghost" id="btnDailyBack">رجوع</button>
   </div>
 </div>
 
@@ -534,7 +554,7 @@
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
-<script src="three.min.js?v=21"></script>
-<script src="game.js?v=21"></script>
+<script src="three.min.js?v=22"></script>
+<script src="game.js?v=22"></script>
 </body>
 </html>
