@@ -21,11 +21,11 @@
   .hidden{display:none !important;}
 
   /* ---------- HUD ---------- */
-  #hud{position:fixed;inset:0;pointer-events:none;z-index:10;}
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:10;touch-action:none;}
   #topbar{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;
     padding:calc(10px + env(safe-area-inset-top)) 14px 0 14px;gap:10px;}
   .panel{background:rgba(10,16,24,.55);border:1px solid rgba(120,180,255,.18);border-radius:12px;
-    padding:8px 12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:14px;}
+    padding:8px 12px;font-size:14px;}
   #healthWrap{display:flex;align-items:center;gap:8px;min-width:170px;}
   #heart{font-size:18px;line-height:1;}
   #healthTrack{position:relative;flex:1;height:12px;border-radius:7px;background:rgba(255,255,255,.14);overflow:hidden;}
@@ -79,8 +79,8 @@
 
   #bottomBar{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));left:0;right:0;
     display:flex;justify-content:center;align-items:flex-end;}
-  #weaponBox{display:flex;align-items:center;gap:14px;background:rgba(10,16,24,.6);
-    border:1px solid rgba(120,180,255,.18);border-radius:14px;padding:8px 16px;backdrop-filter:blur(6px);}
+  #weaponBox{display:flex;align-items:center;gap:14px;background:rgba(10,16,24,.82);
+    border:1px solid rgba(120,180,255,.18);border-radius:14px;padding:8px 16px;}
   #weaponName{font-size:14px;opacity:.85;}
   #ammo{font-size:15px;letter-spacing:.5px;}
   #ammoMag{font-size:24px;color:#ffd166;font-weight:700;}
@@ -123,8 +123,7 @@
     border:1px solid rgba(150,210,255,.30);
     background:linear-gradient(158deg,rgba(36,58,80,.80),rgba(9,16,26,.88));
     box-shadow:0 8px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(0,0,0,.35);
-    backdrop-filter:blur(9px) saturate(1.25);-webkit-backdrop-filter:blur(9px) saturate(1.25);
-    font-weight:800;letter-spacing:.6px;
+    font-weight:800;letter-spacing:.6px;touch-action:none;-webkit-user-select:none;user-select:none;
     transition:transform .09s ease,background .12s,border-color .12s,box-shadow .12s;}
   .tbtn:active,.tbtn.down{transform:scale(.94);border-color:rgba(190,235,255,.6);
     background:linear-gradient(158deg,rgba(74,148,215,.92),rgba(24,62,100,.94));
@@ -166,7 +165,7 @@
   #btnEditBar button{border:1px solid rgba(150,210,255,.35);border-radius:12px;background:rgba(20,36,52,.92);
     color:#eaf6ff;font-family:inherit;font-size:13px;font-weight:700;padding:9px 12px;}
   #btnEditBar button.pri{background:linear-gradient(158deg,#3ea56b,#1f6b45);border-color:rgba(126,255,180,.5);}
-  #btnEditPanel{position:fixed;left:50%;translate:-50% 0;bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;
+  #btnEditPanel{position:fixed;left:50%;translate:-50% 0;top:calc(72px + env(safe-area-inset-top));z-index:60;
     display:flex;gap:6px;align-items:center;padding:8px 10px;border-radius:16px;
     background:rgba(8,16,26,.93);border:1px solid rgba(120,190,255,.25);backdrop-filter:blur(10px);
     max-width:calc(100% - 20px);overflow-x:auto;}
@@ -623,6 +622,10 @@
       <span class="lbl">يد التحكم</span>
       <div class="seg"><button class="segbtn" data-hd="right">يمين</button><button class="segbtn" data-hd="left">شمال</button></div>
     </div>
+    <div class="camrow">
+      <span class="lbl">النسخة <b id="verTxt" style="color:#7ee0ff">—</b></span>
+      <button class="segbtn" id="btnHardReload">حدّث اللعبة</button>
+    </div>
     <div class="secttl">الإنجازات</div>
     <div class="achbox" id="achList"></div>
     <button class="btn" id="btnSettingsBack">رجوع</button>
@@ -641,7 +644,7 @@
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
-<script src="three.min.js?v=28"></script>
-<script src="game.js?v=28"></script>
+<script src="three.min.js?v=29"></script>
+<script src="game.js?v=29"></script>
 </body>
 </html>

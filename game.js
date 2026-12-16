@@ -629,6 +629,8 @@ function rebuildWorld() {
   if (player && player.pos && player.pos.set) player.pos.set(0, 0, 0);
   if (player) { player.y = 0; player.vy = 0; player.grounded = true; }
   if (player && player.group) player.group.position.set(0, 0, 0);
+  worldLights = [];
+  scene.traverse((o) => { if (o.isPointLight) worldLights.push(o); });
   return worldGroup;
 }
 
@@ -3381,7 +3383,6 @@ function applyCfg() {
   document.body.classList.toggle('btn-big', CFG.btnSize === 'big');
   document.body.classList.toggle('hand-left', CFG.hand === 'left');
   if (renderer) {
-    renderer.setPixelRatio(CFG.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, MAX_DPR));
     onResize();
   }
   syncCfgUI();
@@ -3649,6 +3650,8 @@ function showBtnPanel(id) {
   const c = BTN_LAYOUT[id];
   $('btnEditName').textContent = (BTN_NAMES[id] || id) + (c && c.h ? ' — مخفي' : '');
   $('btnHide').textContent = (c && c.h) ? 'إظهار' : 'إخفاء';
+  const bar = $('btnEditBar');
+  if (bar) p.style.top = Math.round(bar.getBoundingClientRect().bottom + 8) + 'px';
   p.classList.remove('hidden');
 }
 function selectBtn(id) {
@@ -3669,6 +3672,8 @@ function openBtnEditor() {
   $('btnEditBar').classList.remove('hidden');
   showBtnPanel(null);
   if (game.state === 'playing') pauseGame();
+  if (document.exitPointerLock) document.exitPointerLock();
+  const rh = $('rotateHint'); if (rh) rh.classList.remove('show');
   applyBtnLayout();
   $('pauseScreen').classList.add('hidden');
 }
@@ -3726,6 +3731,8 @@ function setupBtnEditor() {
     const c = btnEntry(el.id);
     btnDrag = { id: el.id, sx: e.clientX, sy: e.clientY, ox: c.x, oy: c.y, moved: false };
     selectBtn(el.id);
+    const panel0 = $('btnEditPanel');
+    if (panel0) panel0.classList.add('hidden');
   }, true);
   document.addEventListener('pointermove', (e) => {
     if (!BTN_EDIT || !btnDrag) return;
@@ -3741,14 +3748,34 @@ function setupBtnEditor() {
   document.addEventListener('pointerup', (e) => {
     if (!BTN_EDIT || !btnDrag) return;
     if (btnDrag.moved) { saveBtnLayout(); e.preventDefault(); e.stopPropagation(); }
+    const selId = btnDrag.id;
     btnDrag = null;
+    showBtnPanel(selId);
   }, true);
   document.addEventListener('pointercancel', () => { btnDrag = null; }, true);
+  // a finger drag must never scroll or pan the page while editing
+  document.addEventListener('touchmove', (e) => {
+    if (BTN_EDIT && btnDrag) { e.preventDefault(); e.stopPropagation(); }
+  }, { capture: true, passive: false });
   // no gameplay clicks while editing
   document.addEventListener('click', (e) => {
     if (BTN_EDIT && e.target && e.target.closest && e.target.closest('.tbtn')) { e.preventDefault(); e.stopPropagation(); }
   }, true);
 
+  const ver = $('verTxt');
+  if (ver) ver.textContent = window.__version || '';
+  const hard = $('btnHardReload');
+  if (hard) hard.addEventListener('click', async (e) => {
+    e.preventDefault();
+    try {
+      if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k))); }
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        const rs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(rs.map((r) => r.unregister()));
+      }
+    } catch (err) { }
+    location.reload(true);
+  });
   const open = $('btnEditOpen');
   if (open) open.addEventListener('click', (e) => { e.preventDefault(); openBtnEditor(); });
   const done = $('btnEditDone');
@@ -4201,23 +4228,25 @@ function shareResult() {
 }
 
 /* ---------------- rotate hint ---------------- */
-let rotateTimer = 0;
+let rotateTimer = 0, rotateTid = null;
 function maybeShowRotate() {
   if (!IS_TOUCH) return;
   if (window.innerHeight > window.innerWidth) {
     const el = $('rotateHint');
     el.classList.add('show');
-    rotateTimer = 4;
-    el.onclick = () => { el.classList.remove('show'); rotateTimer = 0; };
+    clearTimeout(rotateTid);
+    rotateTid = setTimeout(() => { el.classList.remove('show'); rotateTimer = 0; }, 3500);
+    el.onclick = () => { el.classList.remove('show'); clearTimeout(rotateTid); rotateTimer = 0; };
   }
 }
 
 /* ============================================================
    LOOP
    ============================================================ */
-let menuT = 0;
+let menuT = 0, mmTick = 0;
 let fps = 0, fpsAcc = 0, fpsFrames = 0;
-let qualityChecked = 0, qualityLevel = 1;
+let resTimer = 0, renderPR = 0, lightT = 0, worldLights = [];
+function setRenderPR(v) { renderPR = Math.round(v * 100) / 100; if (renderer) renderer.setPixelRatio(renderPR); }
 
 let saverAcc = 0;
 function tick() {
@@ -4234,20 +4263,28 @@ function tick() {
   fpsAcc += raw; fpsFrames++;
   if (fpsAcc > 0.5) { fps = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0; }
 
-  // adaptive quality: if the device struggles, drop the render resolution once
+  // adaptive resolution: keep the frame rate up on weak phones by trading pixels
   if (game.state === 'playing') {
-    qualityChecked += raw;
-    if (CFG.quality === 'high' && qualityChecked > 4 && qualityLevel > 0.7) {
-      if (fps > 0 && fps < 34) {
-        qualityLevel = 0.7;
-        renderer.setPixelRatio(1);
-        onResize();
-      } else {
-        qualityLevel = 0.69; // already fine, stop checking
-      }
+    resTimer += raw;
+    if (resTimer > 1.5 && fps > 0) {
+      resTimer = 0;
+      const cap = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      if (fps < 27 && renderPR > 1.0) { setRenderPR(Math.max(1.0, renderPR - 0.25)); }
+      else if (fps > 52 && renderPR < cap - 0.01) { setRenderPR(Math.min(cap, renderPR + 0.25)); }
     }
   }
 
+  // keep only the nearest few point lights on: forward rendering pays for every light
+  if (worldLights.length > 5) {
+    lightT += dt;
+    if (lightT > 0.4) {
+      lightT = 0;
+      const cp = camera.position;
+      for (let i = 0; i < worldLights.length; i++) worldLights[i].userData.d2 = worldLights[i].position.distanceToSquared(cp);
+      worldLights.sort((a, b) => a.userData.d2 - b.userData.d2);
+      for (let i = 0; i < worldLights.length; i++) worldLights[i].visible = i < 5;
+    }
+  }
   if (game.state === 'playing') {
     readKeyboard();
     aimAssist(dt);
@@ -4293,7 +4330,7 @@ function tick() {
   muzzle.update(dt);
   if (game.hudDirty && game.state !== 'menu') updateHUD();
   applyCamVisibility();
-  if (game.state !== 'menu') drawMinimap();
+  if (game.state !== 'menu') { mmTick++; if (mmTick % 3 === 0) drawMinimap(); }
   renderer.render(scene, camera);
 }
 
@@ -4302,7 +4339,7 @@ function tick() {
    ============================================================ */
 function onResize() {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setPixelRatio(CFG.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, MAX_DPR));
+  setRenderPR(CFG.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, MAX_DPR));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -4444,7 +4481,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v28-climb-reach';
+  window.__version = 'v29-smooth';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -4463,6 +4500,7 @@ function init() {
     doMantle: () => { const t = findMantleTarget(); if (t) startMantle(t); return t; },
     ground: (x, z, y) => groundHeightAt(x, z, y),
     musicState: () => ({ level: Music.level(), tempo: Music.tempo(), boss: Music.boss() }),
+    perf: () => ({ pr: renderPR, fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, lights: worldLights.filter((l) => l.visible).length, totalLights: worldLights.length }),
     saver: () => ({ quality: CFG.quality, fx: FX_MUL, rain: ENV.rain ? ENV.rain.visible : null, body: document.body.classList.contains('saver'), frame: renderer.info.render.frame }),
     setQuality: (q) => { CFG.quality = q === 'low' ? 'low' : 'high'; applyCfg(); saveCfg(); return CFG.quality; },
     setMap: (id) => { CFG.map = id; saveCfg(); rebuildWorld(); return MAP_ID; },
