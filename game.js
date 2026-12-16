@@ -782,6 +782,11 @@ function buildWorld() {
   crate(12.5, -14.5, 1.4); crate(13.9, -13.4, 1.1); crate(11.4, -13.9, 1.2, 1.4);
   crate(-6, -20, 1.2); crate(-24, -6, 1.3); crate(24, -2, 1.2); crate(22, 22, 1.35);
   crate(-2, 26, 1.1); crate(9, 24, 1.2);
+  // v26: a clear climb lane straight ahead of the spawn, so the climb move is easy to find
+  crate(1.7, 0.8, 0.75);       // low box a few steps ahead
+  crate(-2.4, 3.4, 0.9);
+  crate(2.2, 6.0, 1.1);
+  crate(0.2, 8.6, 1.25);
 
   // sandbag walls
   function sandbags(x, z, rotY) {
@@ -797,6 +802,7 @@ function buildWorld() {
     propShadow(x, z, 7);
   }
   sandbags(-6.6, -3, 0);
+  sandbags(0, 12.5, 0);        // low wall across the street: climb over it
   sandbags(7.6, 20, 0);
   sandbags(-13, 22, Math.PI / 2);
 
@@ -3561,6 +3567,190 @@ function updateBigMap(dt) {
   if (bigMapTick > 0.12) { bigMapTick = 0; drawBigMap(); }
 }
 
+/* ---------------- v26: movable, resizable touch buttons ---------------- */
+const BTN_BASE = {
+  btnFire: { w: 104, f: 22 }, btnReload: { w: 58, f: 22 }, btnNade: { w: 58, f: 20 },
+  btnJump: { w: 58, f: 17 }, btnSlide: { w: 58, f: 16 }, btnSwap: { w: 58, f: 20 },
+  btnPause: { w: 46, f: 14 }, btnCam: { w: 46, f: 13 }, btnDoor: { w: 46, f: 13 }, btnMap: { w: 46, f: 13 }
+};
+const BTN_NAMES = {
+  btnFire: 'ضرب', btnReload: 'تلقيم', btnNade: 'قنبلة', btnJump: 'قفز', btnSlide: 'زحلق',
+  btnSwap: 'تبديل السلاح', btnPause: 'وقفة', btnCam: 'كاميرا', btnDoor: 'باب', btnMap: 'خريطة'
+};
+let BTN_LAYOUT = {}, BTN_EDIT = false, btnSel = null, btnDrag = null;
+
+function loadBtnLayout() {
+  try {
+    const o = JSON.parse(localStorage.getItem('zombie3d_btns') || '{}');
+    BTN_LAYOUT = (o && typeof o === 'object') ? o : {};
+  } catch (e) { BTN_LAYOUT = {}; }
+}
+function saveBtnLayout() { try { localStorage.setItem('zombie3d_btns', JSON.stringify(BTN_LAYOUT)); } catch (e) { } }
+function btnEntry(id) {
+  if (!BTN_LAYOUT[id]) {
+    const el = $(id);
+    let x = 0.8, y = 0.5;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0) { x = (r.left + r.width / 2) / window.innerWidth; y = (r.top + r.height / 2) / window.innerHeight; }
+    }
+    BTN_LAYOUT[id] = { x: x, y: y, s: 1, h: 0 };
+  }
+  const c = BTN_LAYOUT[id];
+  if (typeof c.x !== 'number') c.x = 0.8;
+  if (typeof c.y !== 'number') c.y = 0.5;
+  if (typeof c.s !== 'number') c.s = 1;
+  c.h = c.h ? 1 : 0;
+  return c;
+}
+function applyBtnLayout() {
+  Object.keys(BTN_BASE).forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    const c = BTN_LAYOUT[id];
+    if (!c) {
+      el.classList.remove('custom', 'btnhidden');
+      el.style.left = el.style.top = el.style.width = el.style.height = el.style.fontSize = '';
+      return;
+    }
+    const b = BTN_BASE[id];
+    el.classList.add('custom');
+    el.classList.toggle('btnhidden', !!c.h);
+    el.style.left = (c.x * 100).toFixed(2) + '%';
+    el.style.top = (c.y * 100).toFixed(2) + '%';
+    el.style.width = Math.round(b.w * c.s) + 'px';
+    el.style.height = Math.round(b.w * c.s) + 'px';
+    el.style.fontSize = (b.f * c.s).toFixed(1) + 'px';
+  });
+}
+function showBtnPanel(id) {
+  const p = $('btnEditPanel');
+  if (!p) return;
+  if (!id) { p.classList.add('hidden'); return; }
+  const c = BTN_LAYOUT[id];
+  $('btnEditName').textContent = (BTN_NAMES[id] || id) + (c && c.h ? ' — مخفي' : '');
+  $('btnHide').textContent = (c && c.h) ? 'إظهار' : 'إخفاء';
+  p.classList.remove('hidden');
+}
+function selectBtn(id) {
+  btnSel = id;
+  document.querySelectorAll('.tbtn.sel').forEach((b) => b.classList.remove('sel'));
+  const el = $(id);
+  if (el) el.classList.add('sel');
+  showBtnPanel(id);
+}
+function openBtnEditor() {
+  BTN_EDIT = true; btnDrag = null; btnSel = null;
+  document.body.classList.add('btnedit');
+  ['startScreen', 'pauseScreen', 'settingsScreen', 'overScreen', 'cardScreen', 'shopScreen', 'dailyScreen'].forEach((id) => {
+    const e = $(id); if (e) e.classList.add('hidden');
+  });
+  $('hud').classList.remove('hidden');
+  $('touchLayer').classList.remove('hidden');
+  $('btnEditBar').classList.remove('hidden');
+  showBtnPanel(null);
+  if (game.state === 'playing') pauseGame();
+  applyBtnLayout();
+  $('pauseScreen').classList.add('hidden');
+}
+function closeBtnEditor() {
+  BTN_EDIT = false; btnDrag = null; btnSel = null;
+  document.body.classList.remove('btnedit');
+  document.querySelectorAll('.tbtn.sel').forEach((b) => b.classList.remove('sel'));
+  $('btnEditBar').classList.add('hidden');
+  showBtnPanel(null);
+  saveBtnLayout();
+  applyBtnLayout();
+  if (game.state !== 'playing' && game.state !== 'paused') {
+    $('hud').classList.add('hidden');
+    $('touchLayer').classList.add('hidden');
+  }
+  $('settingsScreen').classList.remove('hidden');
+}
+function resetBtnLayout() {
+  BTN_LAYOUT = {};
+  saveBtnLayout();
+  applyBtnLayout();
+  showBtnPanel(null);
+  document.querySelectorAll('.tbtn.sel').forEach((b) => b.classList.remove('sel'));
+}
+function btnScale(delta) {
+  if (!btnSel) return;
+  const c = btnEntry(btnSel);
+  c.s = clamp(Math.round((c.s + delta) * 10) / 10, 0.7, 1.9);
+  applyBtnLayout(); saveBtnLayout(); showBtnPanel(btnSel);
+}
+function btnToggleHidden() {
+  if (!btnSel) return;
+  const c = btnEntry(btnSel);
+  c.h = c.h ? 0 : 1;
+  applyBtnLayout(); saveBtnLayout(); showBtnPanel(btnSel);
+}
+function setupBtnEditor() {
+  loadBtnLayout();
+  applyBtnLayout();
+  window.addEventListener('resize', () => { if (!BTN_EDIT) applyBtnLayout(); });
+
+  // capture phase so the gameplay handlers on the buttons never see the touch
+  document.addEventListener('pointerdown', (e) => {
+    if (!BTN_EDIT) return;
+    const t = e.target;
+    const el = (t && t.closest) ? t.closest('.tbtn') : null;
+    if (!el) {
+      // tapping empty space drops the selection so every button is visible again
+      btnSel = null;
+      document.querySelectorAll('.tbtn.sel').forEach((b) => b.classList.remove('sel'));
+      showBtnPanel(null);
+      return;
+    }
+    e.preventDefault(); e.stopPropagation();
+    const c = btnEntry(el.id);
+    btnDrag = { id: el.id, sx: e.clientX, sy: e.clientY, ox: c.x, oy: c.y, moved: false };
+    selectBtn(el.id);
+  }, true);
+  document.addEventListener('pointermove', (e) => {
+    if (!BTN_EDIT || !btnDrag) return;
+    const dx = e.clientX - btnDrag.sx, dy = e.clientY - btnDrag.sy;
+    if (!btnDrag.moved && Math.hypot(dx, dy) < 6) return;
+    btnDrag.moved = true;
+    e.preventDefault(); e.stopPropagation();
+    const c = btnEntry(btnDrag.id);
+    c.x = clamp(btnDrag.ox + dx / window.innerWidth, 0.05, 0.95);
+    c.y = clamp(btnDrag.oy + dy / window.innerHeight, 0.07, 0.93);
+    applyBtnLayout();
+  }, true);
+  document.addEventListener('pointerup', (e) => {
+    if (!BTN_EDIT || !btnDrag) return;
+    if (btnDrag.moved) { saveBtnLayout(); e.preventDefault(); e.stopPropagation(); }
+    btnDrag = null;
+  }, true);
+  document.addEventListener('pointercancel', () => { btnDrag = null; }, true);
+  // no gameplay clicks while editing
+  document.addEventListener('click', (e) => {
+    if (BTN_EDIT && e.target && e.target.closest && e.target.closest('.tbtn')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+
+  const open = $('btnEditOpen');
+  if (open) open.addEventListener('click', (e) => { e.preventDefault(); openBtnEditor(); });
+  const done = $('btnEditDone');
+  if (done) done.addEventListener('click', (e) => { e.preventDefault(); closeBtnEditor(); });
+  const rst = $('btnEditReset');
+  if (rst) rst.addEventListener('click', (e) => { e.preventDefault(); resetBtnLayout(); });
+  const big = $('btnBigger');
+  if (big) big.addEventListener('click', (e) => { e.preventDefault(); btnScale(0.1); });
+  const small = $('btnSmaller');
+  if (small) small.addEventListener('click', (e) => { e.preventDefault(); btnScale(-0.1); });
+  const hide = $('btnHide');
+  if (hide) hide.addEventListener('click', (e) => { e.preventDefault(); btnToggleHidden(); });
+  const one = $('btnResetOne');
+  if (one) one.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (!btnSel) return;
+    delete BTN_LAYOUT[btnSel];
+    applyBtnLayout(); saveBtnLayout(); showBtnPanel(btnSel);
+  });
+}
+
 /* ---------------- settings screen wiring ---------------- */
 function applyMapPick() {
   document.querySelectorAll('.segbtn[data-map]').forEach((b) => {
@@ -4211,11 +4401,12 @@ function init() {
   setCamMode(savedCam);
   onResize();
   applyCfg();
+  setupBtnEditor();
   renderAch();
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v25-climb-music';
+  window.__version = 'v26-buttons';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -4234,6 +4425,10 @@ function init() {
     doMantle: () => { const t = findMantleTarget(); if (t) startMantle(t); return t; },
     ground: (x, z, y) => groundHeightAt(x, z, y),
     musicState: () => ({ level: Music.level(), tempo: Music.tempo(), boss: Music.boss() }),
+    btnLayout: () => BTN_LAYOUT,
+    btnEdit: () => ({ on: BTN_EDIT, sel: btnSel }),
+    openBtnEditor: openBtnEditor, closeBtnEditor: closeBtnEditor, resetBtnLayout: resetBtnLayout,
+    btnRect: (id) => { const e = $(id); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), shown: getComputedStyle(e).display !== 'none' }; },
     cols: () => colliders.map((b) => ({ x1: +b.x1.toFixed(2), z1: +b.z1.toFixed(2), x2: +b.x2.toFixed(2), z2: +b.z2.toFixed(2), h: +b.h.toFixed(2), off: !!b.off, np: !!b.noPush, top: !!b.top, ramp: b.ramp === undefined ? null : +b.ramp.toFixed(2) })),
     blocked: (x, z, top) => blockedAbove(x, z, top),
     tops: () => colliders.filter((b) => b.top && !b.off).map((b) => ({ x1: +b.x1.toFixed(2), z1: +b.z1.toFixed(2), x2: +b.x2.toFixed(2), z2: +b.z2.toFixed(2), h: +b.h.toFixed(2) })),

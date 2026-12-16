@@ -118,28 +118,65 @@
     background:radial-gradient(circle at 36% 30%,rgba(226,246,255,.98),rgba(104,178,238,.8));
     border:2px solid rgba(255,255,255,.8);
     transform:translate(-50%,-50%);box-shadow:0 0 18px rgba(120,200,255,.55),inset 0 0 10px rgba(255,255,255,.35);}
-  .tbtn{position:absolute;pointer-events:auto;border:none;border-radius:50%;color:#fff;
+  .tbtn{position:absolute;pointer-events:auto;border-radius:50%;color:#eaf6ff;
     font-family:inherit;display:flex;align-items:center;justify-content:center;
-    background:rgba(12,22,34,.6);border:2px solid rgba(150,210,255,.3);
-    backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:transform .06s,background .1s;}
-  .tbtn:active,.tbtn.down{transform:scale(.93);background:rgba(60,140,210,.55);}
+    border:1px solid rgba(150,210,255,.30);
+    background:linear-gradient(158deg,rgba(36,58,80,.80),rgba(9,16,26,.88));
+    box-shadow:0 8px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(0,0,0,.35);
+    backdrop-filter:blur(9px) saturate(1.25);-webkit-backdrop-filter:blur(9px) saturate(1.25);
+    font-weight:800;letter-spacing:.6px;
+    transition:transform .09s ease,background .12s,border-color .12s,box-shadow .12s;}
+  .tbtn:active,.tbtn.down{transform:scale(.94);border-color:rgba(190,235,255,.6);
+    background:linear-gradient(158deg,rgba(74,148,215,.92),rgba(24,62,100,.94));
+    box-shadow:0 3px 10px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.22);}
   #btnFire{right:22px;bottom:calc(28px + env(safe-area-inset-bottom));width:104px;height:104px;font-size:22px;font-weight:800;letter-spacing:1px;
-    border-color:rgba(255,120,120,.45);background:rgba(70,20,24,.55);}
-  #btnFire:active,#btnFire.down{background:rgba(200,60,60,.6);}
-  #btnReload{right:132px;bottom:calc(96px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:22px;}
-  #btnNade{right:132px;bottom:calc(164px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
-  #btnJump{right:132px;bottom:calc(232px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:17px;}
-  #btnSlide{right:198px;bottom:calc(232px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:16px;}
+    border-color:rgba(255,130,130,.5);
+    background:linear-gradient(158deg,rgba(128,36,42,.88),rgba(48,10,14,.92));
+    box-shadow:0 10px 26px rgba(190,40,40,.3),inset 0 1px 0 rgba(255,190,190,.2);}
+  #btnFire:active,#btnFire.down{background:linear-gradient(158deg,rgba(214,66,66,.95),rgba(110,18,22,.95));}
+  #btnReload{right:146px;bottom:calc(96px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:22px;}
+  #btnNade{right:146px;bottom:calc(164px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
+  #btnJump{right:146px;bottom:calc(232px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:17px;}
+  #btnSlide{right:212px;bottom:calc(232px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:16px;}
   #nadeWrap{font-size:12px;opacity:.85;white-space:nowrap;}
   #nadeWrap b{color:#ffb04d;font-size:15px;}
   #creditWrap{font-size:12px;opacity:.85;white-space:nowrap;}
   #creditWrap b{color:#7ee0ff;font-size:15px;}
-  #btnSwap{right:132px;bottom:calc(26px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
+  #btnSwap{right:146px;bottom:calc(26px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:20px;}
+  #btnPause,#btnCam,#btnDoor,#btnMap{border-radius:15px;}
   #btnPause{left:14px;top:calc(190px + env(safe-area-inset-top));width:46px;height:46px;font-size:14px;letter-spacing:1px;font-weight:700;}
   #btnCam{left:14px;top:calc(244px + env(safe-area-inset-top));width:46px;height:46px;font-size:13px;font-weight:700;}
   #btnDoor{left:14px;top:calc(298px + env(safe-area-inset-top));width:46px;height:46px;font-size:13px;font-weight:700;}
   @media (max-height:420px){ #btnMap{top:calc(124px + env(safe-area-inset-top));} #btnPause{top:calc(180px + env(safe-area-inset-top));} #btnCam{top:calc(234px + env(safe-area-inset-top));} #btnDoor{top:calc(288px + env(safe-area-inset-top));} }
 
+
+  /* ---------- v26: movable buttons ---------- */
+  .tbtn.custom{translate:-50% -50%;}
+  .tbtn.btnhidden{display:none;}
+  body.btnedit .tbtn{outline:1px dashed rgba(160,220,255,.5);outline-offset:3px;}
+  body.btnedit .tbtn.btnhidden{display:flex;opacity:.3;border-style:dashed;}
+  body.btnedit .tbtn.sel{outline:2px solid #7ee0ff;box-shadow:0 0 0 4px rgba(126,224,255,.22),0 8px 20px rgba(0,0,0,.5);}
+  body.btnedit #crosshair,body.btnedit #hitmark,body.btnedit #banner,body.btnedit #toast{opacity:.18;}
+  #btnEditBar{position:fixed;left:0;right:0;top:0;z-index:60;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;
+    display:flex;gap:10px;align-items:center;justify-content:space-between;
+    background:linear-gradient(180deg,rgba(6,12,20,.95),rgba(6,12,20,.72));
+    border-bottom:1px solid rgba(120,190,255,.22);backdrop-filter:blur(10px);}
+  #btnEditBar .ebhint{position:absolute;left:50%;translate:-50% 0;font-size:12px;line-height:1.4;opacity:.85;text-align:center;pointer-events:none;}
+  #btnEditBar .row{display:flex;gap:6px;flex:0 0 auto;}
+  #btnEditBar button{border:1px solid rgba(150,210,255,.35);border-radius:12px;background:rgba(20,36,52,.92);
+    color:#eaf6ff;font-family:inherit;font-size:13px;font-weight:700;padding:9px 12px;}
+  #btnEditBar button.pri{background:linear-gradient(158deg,#3ea56b,#1f6b45);border-color:rgba(126,255,180,.5);}
+  #btnEditPanel{position:fixed;left:50%;translate:-50% 0;bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;
+    display:flex;gap:6px;align-items:center;padding:8px 10px;border-radius:16px;
+    background:rgba(8,16,26,.93);border:1px solid rgba(120,190,255,.25);backdrop-filter:blur(10px);
+    max-width:calc(100% - 20px);overflow-x:auto;}
+  #btnEditPanel .nm{font-size:13px;font-weight:800;color:#ffd166;margin-inline-end:4px;white-space:nowrap;}
+  #btnEditPanel button{border:1px solid rgba(150,210,255,.3);border-radius:11px;background:rgba(22,38,55,.95);
+    color:#eaf6ff;font-family:inherit;font-size:12px;font-weight:700;padding:8px 10px;white-space:nowrap;}
+  @media (max-width:560px){
+    #btnEditBar{flex-wrap:wrap;justify-content:flex-end;}
+    #btnEditBar .ebhint{position:static;translate:none;flex:1 1 100%;order:2;margin-top:6px;text-align:center;}
+  }
 
   /* ---------- v12: damage numbers, hit direction, toast, map, settings ---------- */
   #dmgLayer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:11;}
@@ -276,22 +313,29 @@
     .stat .v{font-size:20px;}
   }
   @media (orientation:portrait){
-    #bottomBar{bottom:calc(168px + env(safe-area-inset-bottom));}
-    #btnFire{width:88px;height:88px;font-size:19px;}
-    #btnReload{right:118px;bottom:calc(86px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
-    #btnSwap{right:118px;bottom:calc(22px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:18px;}
-    #btnNade{right:118px;bottom:calc(150px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
-    #btnJump{right:14px;bottom:calc(250px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:16px;}
-    #btnSlide{right:74px;bottom:calc(250px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:15px;}
-    body.hand-left #btnJump{right:auto;left:14px;}
-    body.hand-left #btnSlide{right:auto;left:74px;}
+    #bottomBar{bottom:calc(12px + env(safe-area-inset-bottom));justify-content:flex-end;padding-left:14px;}
+    #btnFire{width:88px;height:88px;font-size:19px;right:8px;bottom:calc(24px + env(safe-area-inset-bottom));}
+    #btnSwap{right:96px;bottom:calc(24px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:18px;}
+    #btnReload{right:96px;bottom:calc(92px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
+    #btnNade{right:96px;bottom:calc(160px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:19px;}
+    #btnJump{right:8px;bottom:calc(116px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:16px;}
+    #btnSlide{right:8px;bottom:calc(176px + env(safe-area-inset-bottom));width:52px;height:52px;font-size:15px;}
+    body.hand-left #btnFire{right:auto;left:8px;}
+    body.hand-left #btnJump,body.hand-left #btnSlide{right:auto;left:8px;}
+    body.hand-left #btnSwap,body.hand-left #btnReload,body.hand-left #btnNade{right:auto;left:96px;}
+    body.hand-left #bottomBar{justify-content:flex-start;padding-left:0;padding-right:14px;}
     #stamWrap{top:calc(148px + env(safe-area-inset-top));width:70px;}
     #weaponBox{padding:6px 14px;}
+    #creditWrap{display:none;}
     #minimapWrap{width:96px;height:96px;}
     #btnMap{top:calc(112px + env(safe-area-inset-top));}
     #btnPause{top:calc(168px + env(safe-area-inset-top));}
     #btnCam{top:calc(222px + env(safe-area-inset-top));}
     #btnDoor{top:calc(276px + env(safe-area-inset-top));}
+  }
+  @media (max-width:380px){
+    #weaponName{display:none;}
+    #weaponBox{gap:8px;padding:5px 10px;}
   }
   @media (max-width:520px){
     .card h1{font-size:24px;}
@@ -515,6 +559,22 @@
 </div>
 
 
+<!-- v26: button layout editor -->
+<div id="btnEditBar" class="hidden">
+  <div class="ebhint">اسحب الزرار لمكانه • دوس عليه تظبط حجمه</div>
+  <div class="row">
+    <button id="btnEditReset">رجّع الافتراضي</button>
+    <button id="btnEditDone" class="pri">خلص</button>
+  </div>
+</div>
+<div id="btnEditPanel" class="hidden">
+  <span class="nm" id="btnEditName">ضرب</span>
+  <button id="btnBigger">أكبر</button>
+  <button id="btnSmaller">أصغر</button>
+  <button id="btnHide">إخفاء</button>
+  <button id="btnResetOne">مكانه الأصلي</button>
+</div>
+
 <!-- settings -->
 <div class="screen hidden" id="settingsScreen" style="align-items:flex-start;">
   <div class="card">
@@ -556,6 +616,10 @@
       <div class="seg"><button class="segbtn" data-bs="normal">عادي</button><button class="segbtn" data-bs="big">كبير</button></div>
     </div>
     <div class="camrow">
+      <span class="lbl">أزرار اللعب</span>
+      <button class="segbtn" id="btnEditOpen">الشكل والمكان</button>
+    </div>
+    <div class="camrow">
       <span class="lbl">يد التحكم</span>
       <div class="seg"><button class="segbtn" data-hd="right">يمين</button><button class="segbtn" data-hd="left">شمال</button></div>
     </div>
@@ -577,7 +641,7 @@
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
-<script src="three.min.js?v=25"></script>
-<script src="game.js?v=25"></script>
+<script src="three.min.js?v=26"></script>
+<script src="game.js?v=26"></script>
 </body>
 </html>
