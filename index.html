@@ -39,6 +39,7 @@
   #scoreInfo{position:absolute;top:calc(62px + env(safe-area-inset-top));right:14px;font-size:13px;
     text-align:center;min-width:78px;}
   #scoreInfo b{color:#7ee0ff;font-size:18px;display:block;}
+  #lvlTxt{font-size:10px;color:#ffd166;display:block;margin-top:2px;}
 
   #bossWrap{position:absolute;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
     width:min(320px,62vw);text-align:center;pointer-events:none;}
@@ -308,7 +309,7 @@
       <span id="armorTxt" style="display:none"></span>
     </div>
     <div class="panel" id="waveInfo">الموجة <b id="waveNum">1</b><span id="zLeft">باقي 0</span></div>
-    <div class="panel" id="scoreInfo">النقاط<br><b id="score">0</b></div>
+    <div class="panel" id="scoreInfo">النقاط<br><b id="score">0</b><span id="lvlTxt">لفل 1</span></div>
     <div id="stamWrap"><div id="stamBar"></div></div>
   </div>
   <div id="bossWrap" class="hidden">
@@ -421,8 +422,19 @@
         على آيفون (Safari): زرار المشاركة ⤴ → «إضافة إلى الشاشة الرئيسية».
       </div>
     </div>
+    <button class="btn ghost" id="btnShopStart">المتجر والتطويرات</button>
     <button class="btn ghost" id="btnSettingsStart">الإعدادات والإنجازات</button>
     <div class="hint">الصوت شغّال. لو حابب تلعب من غير صوت، اكتم الموبايل.<br>أفضل تجربة على الموبايل بالعرض الأفقي.</div>
+  </div>
+</div>
+
+<!-- shop -->
+<div class="screen hidden" id="shopScreen">
+  <div class="card">
+    <h1>المتجر والتطويرات</h1>
+    <p class="sub" id="shopStats">لفل 1 — 0 نقطة خبرة</p>
+    <div id="shopList" class="wlist"></div>
+    <button class="btn ghost" id="btnShopBack" style="margin-top:14px">رجوع</button>
   </div>
 </div>
 
@@ -445,6 +457,7 @@
     </div>
     <button class="btn" id="btnResume">كمّل</button>
     <button class="btn ghost" id="btnRestartPause">من الأول</button>
+    <button class="btn ghost" id="btnShopPause">المتجر</button>
     <button class="btn ghost" id="btnSettingsPause">الإعدادات</button>
   </div>
 </div>
@@ -521,7 +534,7 @@
 <div id="loading">جاري التحميل…</div>
 <div id="err"></div>
 
-<script src="three.min.js?v=20"></script>
-<script src="game.js?v=20"></script>
+<script src="three.min.js?v=21"></script>
+<script src="game.js?v=21"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 /* نجاة من الزومبي 3D — service worker (offline-first) */
-const CACHE = 'zombie3d-v20';
+const CACHE = 'zombie3d-v21';
 const ASSETS = [
   './',
   './index.html',
-  './game.js?v=20',
-  './three.min.js?v=20',
+  './game.js?v=21',
+  './three.min.js?v=21',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

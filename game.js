@@ -129,7 +129,9 @@ const Sfx = (function () {
       noise(0.5, 'bandpass', 1800, 2.5, 0.12, 1.1);
     },
     spit() { if (ctx) noise(0.12, 'highpass', 2400, 1.2, 0.1, 1.6); },
-    door() { if (ctx) { noise(0.22, 'lowpass', 420, 1.0, 0.16, 0.8); tone('square', 180, 90, 0.16, 0.08); } }
+    door() { if (ctx) { noise(0.22, 'lowpass', 420, 1.0, 0.16, 0.8); tone('square', 180, 90, 0.16, 0.08); } },
+    levelUp() { if (ctx) { tone('triangle', 520, 780, 0.16, 0.14); setTimeout(() => tone('triangle', 780, 1040, 0.2, 0.13), 120); } },
+    buy() { if (ctx) { tone('sine', 880, 660, 0.1, 0.12); } }
   };
   return api;
 })();
@@ -1674,6 +1676,7 @@ function killZombie(z, headshot) {
   checkAch();
   game.score += z.score + (headshot ? 5 : 0);
   game.credits += 2;
+  addXP(Math.max(2, Math.round(z.score / 2)));
   const gp = z.group.position;
   particles.burst(new THREE.Vector3(gp.x, gp.y + 1.1 * z.scale, gp.z), 18,
     { color: BLOOD, speed: 3.2, size: 0.13, life: 0.9, up: 1.4, gravity: 11 });
@@ -1917,6 +1920,7 @@ function updateWaves(dt) {
       game.waveGap = 5.5;
       game.score += 60 * game.wave;
       game.credits += 25;
+      addXP(20 + 10 * game.wave);
       player.grenades = Math.min(player.maxGrenades, player.grenades + 1);
       showUpgrades();
       showBanner('خلصت الموجة ' + game.wave, '+' + (60 * game.wave) + ' نقطة');
@@ -2514,6 +2518,7 @@ function updateHUD() {
   const left = aliveZombies() + game.spawnQueue.length;
   setText(hud.zLeft, game.waveActive ? 'باقي ' + left : 'الموجة الجاية…');
   setText(hud.score, fmt(game.score));
+  setText($('lvlTxt'), 'لفل ' + PROG.level);
   const w = curWeapon();
   const melee = (w.kind === 'melee');
   setText(hud.mag, melee ? '—' : (game.reloading > 0 ? '…' : String(w.mag)));
@@ -2874,6 +2879,89 @@ function loadCfg() {
 function saveCfg() { try { localStorage.setItem('zombie3d_cfg', JSON.stringify(CFG)); } catch (e) { } }
 
 const STORE = { kills: 0, headshots: 0, bosses: 0, waves: 0, games: 0, bestScore: 0, bestWave: 0 };
+const PROG = { xp: 0, level: 1, coins: 0, perms: { dmg: 0, hp: 0, reload: 0, nade: 0, speed: 0 } };
+const PERMS = [
+  { id: 'dmg', name: 'ضرر أعلى', desc: '+4% ضرر لكل مستوى', base: 60, max: 10 },
+  { id: 'hp', name: 'صحة أعلى', desc: '+8 صحة لكل مستوى', base: 50, max: 10 },
+  { id: 'reload', name: 'تلقيم أسرع', desc: '-4% وقت التلقيم', base: 55, max: 8 },
+  { id: 'nade', name: 'قنابل زيادة', desc: '+1 قنبلة كل مستويين', base: 70, max: 6 },
+  { id: 'speed', name: 'سرعة أعلى', desc: '+2% سرعة حركة', base: 45, max: 8 }
+];
+function xpNeed(l) { return 120 + (l - 1) * 70; }
+function loadProg() {
+  try {
+    const raw = localStorage.getItem('zombie3d_prog');
+    if (!raw) return;
+    const o = JSON.parse(raw);
+    if (o && typeof o === 'object') {
+      PROG.xp = o.xp || 0; PROG.level = Math.max(1, o.level || 1); PROG.coins = o.coins || 0;
+      if (o.perms) PERMS.forEach((u) => { PROG.perms[u.id] = Math.max(0, Math.min(u.max, o.perms[u.id] || 0)); });
+    }
+  } catch (e) { }
+}
+function saveProg() { try { localStorage.setItem('zombie3d_prog', JSON.stringify(PROG)); } catch (e) { } }
+function permCost(u) { return Math.round(u.base * (1 + 0.6 * PROG.perms[u.id])); }
+function addXP(n) {
+  PROG.xp += n;
+  let ups = 0;
+  while (PROG.xp >= xpNeed(PROG.level)) {
+    PROG.xp -= xpNeed(PROG.level);
+    PROG.level++;
+    PROG.coins += 30;
+    ups++;
+  }
+  if (ups > 0) {
+    showBanner('لفل ' + PROG.level, '+30 عملة');
+    Sfx.levelUp();
+  }
+  saveProg();
+  game.hudDirty = true;
+  return ups;
+}
+function renderShop() {
+  const list = $('shopList');
+  const stats = $('shopStats');
+  if (!list) return;
+  if (stats) stats.textContent = 'لفل ' + PROG.level + ' — ' + PROG.xp + '/' + xpNeed(PROG.level) + ' خبرة — ' + PROG.coins + ' عملة';
+  list.innerHTML = '';
+  list.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin:8px 0 4px';
+  PERMS.forEach((u) => {
+    const lvl = PROG.perms[u.id];
+    const cost = permCost(u);
+    const row = document.createElement('div');
+    row.className = 'wrow';
+    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:right;padding:10px 12px';
+    const maxed = lvl >= u.max;
+    const info = document.createElement('div');
+    info.style.cssText = 'flex:1 1 auto;min-width:0';
+    info.innerHTML = '<b>' + u.name + '</b> <span style="opacity:.7;font-size:12px">لفل ' + lvl + '/' + u.max + '</span>' +
+      '<div style="opacity:.62;font-size:12px;margin-top:3px">' + u.desc + '</div>';
+    row.appendChild(info);
+    const btn = document.createElement('button');
+    btn.className = 'btn ghost';
+    btn.style.cssText = 'width:auto;flex:0 0 auto;padding:6px 12px;font-size:13px;min-width:92px';
+    btn.textContent = maxed ? 'وصل للحد' : (cost + ' عملة');
+    btn.disabled = maxed || PROG.coins < cost;
+    btn.addEventListener('click', () => {
+      if (maxed || PROG.coins < cost) return;
+      PROG.coins -= cost;
+      PROG.perms[u.id]++;
+      saveProg(); renderShop(); Sfx.buy();
+      showToast('اتطوّر: ' + u.name);
+    });
+    row.appendChild(btn);
+    list.appendChild(row);
+  });
+}
+function setupShop() {
+  const scr = $('shopScreen');
+  if (!scr) return;
+  const open = () => { renderShop(); scr.classList.remove('hidden'); };
+  const close = () => scr.classList.add('hidden');
+  ['btnShopStart', 'btnShopPause'].forEach((id) => { const b = $(id); if (b) b.addEventListener('click', open); });
+  const back = $('btnShopBack'); if (back) back.addEventListener('click', close);
+}
+
 function loadStore() {
   try {
     const raw = localStorage.getItem('zombie3d_stats');
@@ -3373,12 +3461,15 @@ function clearWorldEntities() {
 function resetGame() {
   clearWorldEntities();
   const CH = CHARS[CFG.character] || CHARS.soldier;
-  player.maxHp = CH.hp;
-  player.hp = CH.hp;
-  player.speedWalk = CH.walk;
-  player.speedRun = CH.run;
-  player.dmgMul = CH.dmg;
-  player.reloadMul = CH.reload;
+  const pm = PROG.perms;
+  player.maxHp = CH.hp + 8 * pm.hp;
+  player.hp = player.maxHp;
+  player.speedWalk = CH.walk * (1 + 0.02 * pm.speed);
+  player.speedRun = CH.run * (1 + 0.02 * pm.speed);
+  player.dmgMul = CH.dmg * (1 + 0.04 * pm.dmg);
+  player.reloadMul = CH.reload * (1 - 0.04 * pm.reload);
+  player.maxGrenades = 6 + Math.floor(pm.nade / 2);
+  player.grenades = player.maxGrenades;
   player.y = 0; player.vy = 0; player.grounded = true; player.dashT = 0; player.dashCd = 0;
   player.stamina = player.maxStamina;
   player.armor = 0;
@@ -3445,6 +3536,8 @@ function resumeGame() {
 }
 
 function gameOver() {
+  const earned = Math.floor(game.score / 60);
+  if (earned > 0) { PROG.coins += earned; saveProg(); }
   if (game.state === 'over') return;
   game.state = 'over';
   player.alive = false;
@@ -3614,6 +3707,7 @@ function setupScreens() {
     r.addEventListener('input', () => { setSens(parseInt(r.value, 10) / 100); saveCfg(); });
   });
   setupSettings();
+  setupShop();
   let savedSens = 1;
   try { savedSens = parseFloat(localStorage.getItem('zombie3d_sens') || '1') || 1; } catch (e) { savedSens = 1; }
   setSens(savedSens);
@@ -3707,7 +3801,7 @@ function init() {
   buildPlayerMesh();
   scene.add(camera);
   buildViewmodel();
-  loadCfg(); loadStore(); loadBestW(); loadTop(); loadAch();
+  loadCfg(); loadStore(); loadBestW(); loadTop(); loadAch(); loadProg();
   cacheHud();
   setupInput();
   setupScreens();
@@ -3721,7 +3815,7 @@ function init() {
   applyCharacter();
   applyMapPick();
 
-  window.__version = 'v20-roofs';
+  window.__version = 'v21-progression';
   window.__game = {
     game: game, player: player, zombies: zombies, WEAPONS: WEAPONS, input: input,
     start: startGame, spawn: createZombie, shoot: shoot,
@@ -3739,7 +3833,7 @@ function init() {
     zt: (t, x, z) => createZombie(t, x, z, 1, 1), zlist: () => zombies, acids: () => acids.length, bars: () => healthBars.length,
     dmgZ: damageZombie, los: (a, b) => hasLineOfSight(a, b), queue: (n) => buildWaveQueue(n),
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateZombies(dt); updateAcids(dt); updateHealthBars(); updateBossBar(); } },
-    stepP: (dt, n) => { for (let i = 0; i < (n || 1); i++) updatePlayer(dt); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2), +player.y.toFixed(2)]; },
+    prog: () => PROG, addXP: addXP, shop: renderShop, stepP: (dt, n) => { for (let i = 0; i < (n || 1); i++) updatePlayer(dt); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2), +player.y.toFixed(2)]; },
     env: ENV, doors: () => doors, door: toggleNearestDoor, collide: () => { resolveCollisions(player.pos, player.radius); return [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2)]; }, barrels: () => barrels, setEnv: setEnvironment, stepE: (dt, n) => { for (let i = 0; i < (n || 1); i++) { updateBarrelsAndDoors(dt); updateEnvironment(dt); } },
     up: () => { showUpgrades(); return upChoices.map((u) => u.id); }, buy: (id) => { const u = UPGRADES.filter((q) => q.id === id)[0]; if (u) buyUpgrade(u); },
     fov: () => Math.round(camera.fov), wpn: () => curWeapon().id, punch: punch,
